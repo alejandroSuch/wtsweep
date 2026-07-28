@@ -5,7 +5,8 @@ import (
 	"os"
 )
 
-var version = "0.1.0"
+// version is overridden at release time by goreleaser via -ldflags.
+var version = "dev"
 
 const usage = `wtsweep - classify and clean up git worktrees
 

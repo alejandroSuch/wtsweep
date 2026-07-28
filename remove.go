@@ -10,7 +10,7 @@ import (
 
 	isattypkg "github.com/mattn/go-isatty"
 
-	"github.com/asuch/wtsweep/internal/scan"
+	"github.com/alejandroSuch/wtsweep/internal/scan"
 )
 
 type target struct {

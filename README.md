@@ -26,10 +26,21 @@ deletion).
 
 ## Install
 
+**`go install`** (needs Go):
+
 ```
-make install          # go install . -> $(go env GOPATH)/bin (put it on PATH)
-# or just build locally:
-make build            # ./wtsweep
+go install github.com/alejandroSuch/wtsweep@latest
+```
+
+**Prebuilt binaries**: grab a `tar.gz` for your OS/arch from the
+[latest release](https://github.com/alejandroSuch/wtsweep/releases/latest)
+(linux/darwin, amd64/arm64, built by [GoReleaser](https://goreleaser.com)).
+
+**From source**:
+
+```
+make install   # go install . -> $(go env GOPATH)/bin (put it on PATH)
+make build     # ./wtsweep
 ```
 
 Requires `git`; `gh` for PR state (uses your existing auth).

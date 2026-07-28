@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/asuch/wtsweep/internal/scan"
+	"github.com/alejandroSuch/wtsweep/internal/scan"
 )
 
 // Run launches the interactive cleanup TUI over the given target. The initial

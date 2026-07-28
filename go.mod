@@ -1,4 +1,4 @@
-module github.com/asuch/wtsweep
+module github.com/alejandroSuch/wtsweep
 
 go 1.26.5
 

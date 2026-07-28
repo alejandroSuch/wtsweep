@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/asuch/wtsweep/internal/config"
-	"github.com/asuch/wtsweep/internal/scan"
-	"github.com/asuch/wtsweep/internal/tui"
+	"github.com/alejandroSuch/wtsweep/internal/config"
+	"github.com/alejandroSuch/wtsweep/internal/scan"
+	"github.com/alejandroSuch/wtsweep/internal/tui"
 )
 
 // parseFlags parses argv allowing flags and positional args to be interspersed
