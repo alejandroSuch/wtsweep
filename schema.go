@@ -55,7 +55,7 @@ func cmdSchema() int {
 		"env": map[string]string{
 			"WTSWEEP_TARGET":  "default scan target (overrides config)",
 			"WTSWEEP_NO_PR":   "skip gh PR lookups by default (1/true/yes)",
-			"WTSWEEP_JIRA":    "enable Jira enrichment by default",
+			"WTSWEEP_NO_JIRA": "skip Jira status lookups by default",
 			"WTSWEEP_SIZE":    "compute on-disk size by default",
 			"WTSWEEP_PROTECT": "comma-separated branch globs to lock",
 			"JIRA_BASE_URL":   "e.g. https://your.atlassian.net (config or env)",

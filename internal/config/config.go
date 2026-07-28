@@ -18,7 +18,7 @@ import (
 type Config struct {
 	Target          string   `json:"target"`
 	NoPR            bool     `json:"no_pr"`
-	Jira            bool     `json:"jira"`
+	NoJira          bool     `json:"no_jira"`
 	Size            bool     `json:"size"`
 	ProtectBranches []string `json:"protect_branches"`
 	JiraBaseURL     string   `json:"jira_base_url"`
@@ -65,7 +65,7 @@ func (c *Config) merge(o Config) {
 		c.Target = o.Target
 	}
 	c.NoPR = c.NoPR || o.NoPR
-	c.Jira = c.Jira || o.Jira
+	c.NoJira = c.NoJira || o.NoJira
 	c.Size = c.Size || o.Size
 	if len(o.ProtectBranches) > 0 {
 		c.ProtectBranches = o.ProtectBranches
@@ -88,8 +88,8 @@ func (c *Config) applyEnv() {
 	if b, ok := envBool("WTSWEEP_NO_PR"); ok {
 		c.NoPR = b
 	}
-	if b, ok := envBool("WTSWEEP_JIRA"); ok {
-		c.Jira = b
+	if b, ok := envBool("WTSWEEP_NO_JIRA"); ok {
+		c.NoJira = b
 	}
 	if b, ok := envBool("WTSWEEP_SIZE"); ok {
 		c.Size = b

@@ -52,5 +52,7 @@ without a TTY and exits 4).
   accepts losing uncommitted/unpushed work. Exit `4` with code
   `unsafe_refused` means: stop and report, do not retry with `--force`.
 - Flags and positionals may be interspersed (`scan . --json` works).
-- Auth: `gh` uses its own login for PR state. Jira needs `--jira` plus
-  `JIRA_BASE_URL`, `JIRA_EMAIL` (config or env) and `JIRA_TOKEN` (env only).
+- PR and Jira enrichment are on by default; disable with `--no-pr` / `--no-jira`
+  (both degrade to no-ops when gh/token are absent). `--size` is opt-in (slow).
+- Auth: `gh` uses its own login for PR state. Jira reads `JIRA_BASE_URL`,
+  `JIRA_EMAIL`, `JIRA_TOKEN` from the config file or env.

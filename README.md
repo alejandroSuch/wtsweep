@@ -20,8 +20,9 @@ by crossing three signals and refusing to destroy local work.
 | `locked` | primary worktree or a protected branch              | never                |
 
 Signals: **git** (merged / dirty / unpushed / age), **gh** (PR state, opt-out
-with `--no-pr`), **Jira** (ticket status, opt-in `--jira`; informational only,
-never the sole basis for deletion).
+with `--no-pr`), **Jira** (ticket status, on by default but a no-op without a
+token, skip with `--no-jira`; informational only, never the sole basis for
+deletion).
 
 ## Install
 
@@ -34,8 +35,8 @@ Requires `git`; `gh` for PR state (uses your existing auth).
 ## Usage
 
 ```
-wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--jira] [--size] [--verdict v]
-wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--yes] [--json]
+wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--no-jira] [--size] [--verdict v]
+wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--trash] [--yes] [--json]
 wtsweep tui    [dir]                                  (interactive, TTY only)
 wtsweep config path|show|init
 wtsweep schema

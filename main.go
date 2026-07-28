@@ -27,14 +27,15 @@ of repos. A worktree's verdict is one of:
 Common flags:
   --json              emit JSON to stdout (diagnostics go to stderr)
   --quiet, -q         bare worktree paths, one per line (scan only)
-  --no-pr             skip gh PR lookups (offline, faster)
-  --jira              enrich with Jira status (JIRA_BASE_URL/EMAIL/TOKEN env)
+  --no-pr             skip gh PR lookups (on by default)
+  --no-jira           skip Jira status lookups (on by default when a token is set)
   --verdict <v>       filter/select by verdict (safe|review|unsafe)
 
 remove flags:
   --dir <dir>         selector mode: remove all matching --verdict under dir
   --dry-run           print what would be removed, change nothing
   --force             also remove unsafe worktrees (uses git worktree remove --force)
+  --trash             move to the OS trash instead of deleting (recoverable)
   --yes, -y           skip the interactive confirmation
 
 Exit codes:
@@ -43,7 +44,7 @@ Exit codes:
 
 Config & env (precedence: flag > env > config file > default):
   config file  ~/.config/wtsweep/config.json (XDG_CONFIG_HOME honored; see config init)
-  WTSWEEP_TARGET / WTSWEEP_NO_PR / WTSWEEP_JIRA / WTSWEEP_SIZE / WTSWEEP_PROTECT
+  WTSWEEP_TARGET / WTSWEEP_NO_PR / WTSWEEP_NO_JIRA / WTSWEEP_SIZE / WTSWEEP_PROTECT
   JIRA_BASE_URL / JIRA_EMAIL (config or env), JIRA_TOKEN (env only, never in config)
 
 Examples:

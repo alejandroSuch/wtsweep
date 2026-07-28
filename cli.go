@@ -40,11 +40,11 @@ func resolveTarget(args []string, cfg config.Config) string {
 }
 
 // buildOptions assembles scan.Options from config plus per-invocation flags.
-func buildOptions(cfg config.Config, noPR, withJira, withSize bool) scan.Options {
+func buildOptions(cfg config.Config, noPR, noJira, withSize bool) scan.Options {
 	base, email, token := config.ResolveJira(cfg)
 	return scan.Options{
 		WithPR:      !noPR,
-		WithJira:    withJira,
+		WithJira:    !noJira,
 		WithSize:    withSize,
 		Protect:     cfg.ProtectBranches,
 		JiraBaseURL: base,
@@ -98,7 +98,7 @@ func cmdScan(argv []string) int {
 	quiet := fs.Bool("quiet", false, "bare paths, one per line")
 	fs.BoolVar(quiet, "q", false, "bare paths, one per line")
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
-	withJira := fs.Bool("jira", cfg.Jira, "enrich with Jira status")
+	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
 	withSize := fs.Bool("size", cfg.Size, "compute on-disk size (slow)")
 	verdictFlag := fs.String("verdict", "", "filter by verdict")
 	args, ok := parseFlags(fs, argv)
@@ -111,7 +111,7 @@ func cmdScan(argv []string) int {
 			Message: "invalid --verdict", Input: *verdictFlag, Hint: "use safe|review|unsafe"})
 	}
 	dir := resolveTarget(args, cfg)
-	repos, err := scan.Scan(dir, buildOptions(cfg, *noPR, *withJira, *withSize))
+	repos, err := scan.Scan(dir, buildOptions(cfg, *noPR, *noJira, *withSize))
 	if err != nil {
 		return fail(*asJSON, exitNotFound, cliError{Code: "not_found",
 			Message: err.Error(), Input: dir, Hint: "pass a git repo or a directory of repos"})
@@ -144,11 +144,12 @@ func cmdRemove(argv []string) int {
 	asJSON := fs.Bool("json", false, "emit JSON")
 	dryRun := fs.Bool("dry-run", false, "change nothing")
 	force := fs.Bool("force", false, "also remove unsafe worktrees")
+	trash := fs.Bool("trash", false, "move to OS trash instead of deleting")
 	yes := fs.Bool("yes", false, "skip confirmation")
 	fs.BoolVar(yes, "y", false, "skip confirmation")
 	dirSel := fs.String("dir", "", "selector mode: scan this dir")
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
-	withJira := fs.Bool("jira", cfg.Jira, "enrich with Jira status")
+	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
 	verdictFlag := fs.String("verdict", "", "selector: verdict to remove")
 	args, ok := parseFlags(fs, argv)
 	if !ok {
@@ -160,7 +161,7 @@ func cmdRemove(argv []string) int {
 			Message: "invalid --verdict", Input: *verdictFlag, Hint: "use safe|review|unsafe"})
 	}
 
-	targets, ec := resolveTargets(args, *dirSel, verdict, buildOptions(cfg, *noPR, *withJira, false), *asJSON)
+	targets, ec := resolveTargets(args, *dirSel, verdict, buildOptions(cfg, *noPR, *noJira, false), *asJSON)
 	if ec != exitOK {
 		return ec
 	}
@@ -168,29 +169,41 @@ func cmdRemove(argv []string) int {
 		return emitRemoval(*asJSON, nil, exitOK, "no matching worktrees")
 	}
 
-	// Refuse unsafe removals unless forced. This mirrors the safety contract:
-	// local work is never destroyed implicitly.
-	var blocked []target
-	for _, t := range targets {
-		if t.verdict == scan.VerdictUnsafe && !*force {
-			blocked = append(blocked, t)
-		}
+	if *trash && !scan.TrashAvailable() {
+		return fail(*asJSON, exitUsage, cliError{Code: "no_trash",
+			Message: "no OS trash mechanism available here",
+			Hint:    "on Linux install glib (gio) or trash-cli; or drop --trash to delete"})
 	}
-	if len(blocked) > 0 {
-		return fail(*asJSON, exitRefused, cliError{Code: "unsafe_refused",
-			Message: fmt.Sprintf("%d worktree(s) have uncommitted or unpushed work", len(blocked)),
-			Hint:    "pass --force to remove them anyway, or commit/push first"})
+
+	// Refuse unsafe removals unless forced. Trashing is recoverable, so it is
+	// exempt: local work goes to the trash, not oblivion.
+	if !*trash {
+		var blocked []target
+		for _, t := range targets {
+			if t.verdict == scan.VerdictUnsafe && !*force {
+				blocked = append(blocked, t)
+			}
+		}
+		if len(blocked) > 0 {
+			return fail(*asJSON, exitRefused, cliError{Code: "unsafe_refused",
+				Message: fmt.Sprintf("%d worktree(s) have uncommitted or unpushed work", len(blocked)),
+				Hint:    "pass --force to delete anyway, --trash to move them to the trash, or commit/push first"})
+		}
 	}
 
 	if *dryRun {
-		return emitRemoval(*asJSON, planResults(targets), exitOK, "dry-run")
+		note := "dry-run"
+		if *trash {
+			note = "dry-run (would move to trash)"
+		}
+		return emitRemoval(*asJSON, planResults(targets), exitOK, note)
 	}
 	if !*yes && !*asJSON {
 		if !confirm(targets) {
 			return fail(false, exitOK, cliError{Code: "cancelled", Message: "cancelled"})
 		}
 	}
-	results, failed := doRemove(targets, *force)
+	results, failed := doRemove(targets, *force, *trash)
 	code := exitOK
 	if failed > 0 {
 		code = exitPartial
@@ -203,7 +216,7 @@ func cmdTUI(argv []string) int {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
-	withJira := fs.Bool("jira", cfg.Jira, "enrich with Jira status")
+	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
 	withSize := fs.Bool("size", cfg.Size, "compute on-disk size (slow)")
 	args, ok := parseFlags(fs, argv)
 	if !ok {
@@ -214,7 +227,7 @@ func cmdTUI(argv []string) int {
 			Message: "tui requires an interactive terminal", Hint: "use `wtsweep scan --json` or `wtsweep remove` for agents"})
 	}
 	dir := resolveTarget(args, cfg)
-	if err := tui.Run(dir, buildOptions(cfg, *noPR, *withJira, *withSize)); err != nil {
+	if err := tui.Run(dir, buildOptions(cfg, *noPR, *noJira, *withSize)); err != nil {
 		return fail(false, exitNotFound, cliError{Code: "tui_error", Message: err.Error()})
 	}
 	return exitOK
@@ -238,7 +251,7 @@ func cmdConfig(argv []string) int {
 			"path":             config.Path(),
 			"target":           cfg.Target,
 			"no_pr":            cfg.NoPR,
-			"jira":             cfg.Jira,
+			"no_jira":          cfg.NoJira,
 			"size":             cfg.Size,
 			"protect_branches": cfg.ProtectBranches,
 			"jira_base_url":    base,
