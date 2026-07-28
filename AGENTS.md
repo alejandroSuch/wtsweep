@@ -12,7 +12,6 @@ without a TTY and exits 4).
   Branch on `code`, not on message text.
 - Exit codes: `0` ok, `2` usage, `3` target not found, `4` refused (unsafe
   without `--force`, or tui without a TTY), `5` partial failure.
-- Run `wtsweep schema` for the full output shape and this contract as JSON.
 
 ## Verdicts
 

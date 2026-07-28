@@ -14,7 +14,6 @@ Usage:
   wtsweep remove [path...] [flags]    remove worktrees (by path or by selector)
   wtsweep tui    [dir] [flags]        interactive cleanup (TTY only)
   wtsweep config path|show|init       inspect or scaffold the config file
-  wtsweep schema                      print the output schema + exit-code contract
   wtsweep version                     print version
 
 dir defaults to the current directory and may be a single repo or a directory
@@ -76,8 +75,6 @@ func main() {
 		os.Exit(cmdTUI(os.Args[2:]))
 	case "config":
 		os.Exit(cmdConfig(os.Args[2:]))
-	case "schema":
-		os.Exit(cmdSchema())
 	case "version", "--version", "-v":
 		fmt.Println(version)
 		os.Exit(exitOK)

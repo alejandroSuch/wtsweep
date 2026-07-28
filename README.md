@@ -39,7 +39,6 @@ wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--no-jira] [--size] [--verdict 
 wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--yes] [--json]
 wtsweep tui    [dir]                                  (interactive, TTY only)
 wtsweep config path|show|init
-wtsweep schema
 ```
 
 Examples:
@@ -63,7 +62,7 @@ wtsweep remove /path/to/wt --yes
 
 The CLI is built for non-interactive use: `--json` to stdout, diagnostics and
 structured errors to stderr, a stable exit-code contract, `--dry-run` before
-mutations, `--yes` to skip prompts, and `wtsweep schema` for self-description.
+mutations, and `--yes` to skip prompts.
 See [AGENTS.md](AGENTS.md).
 
 ## Config & env
