@@ -36,7 +36,7 @@ Requires `git`; `gh` for PR state (uses your existing auth).
 
 ```
 wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--no-jira] [--size] [--verdict v]
-wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--trash] [--yes] [--json]
+wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--yes] [--json]
 wtsweep tui    [dir]                                  (interactive, TTY only)
 wtsweep config path|show|init
 wtsweep schema

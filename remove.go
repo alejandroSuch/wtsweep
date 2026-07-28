@@ -112,20 +112,12 @@ func planResults(ts []target) []removeResult {
 	return out
 }
 
-func doRemove(ts []target, force, toTrash bool) ([]removeResult, int) {
+func doRemove(ts []target, force bool) ([]removeResult, int) {
 	out := make([]removeResult, 0, len(ts))
 	failed := 0
 	for _, t := range ts {
-		status := "removed"
-		var err error
-		if toTrash {
-			status = "trashed"
-			err = scan.Trash(t.repoPath, t.wtPath)
-		} else {
-			err = scan.Remove(t.repoPath, t.wtPath, force || t.verdict == scan.VerdictUnsafe)
-		}
-		res := removeResult{Path: t.wtPath, Branch: t.branch, Verdict: t.verdict, Status: status}
-		if err != nil {
+		res := removeResult{Path: t.wtPath, Branch: t.branch, Verdict: t.verdict, Status: "removed"}
+		if err := scan.Remove(t.repoPath, t.wtPath, force || t.verdict == scan.VerdictUnsafe); err != nil {
 			res.Status = "failed"
 			res.Error = err.Error()
 			failed++

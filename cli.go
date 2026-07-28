@@ -144,7 +144,6 @@ func cmdRemove(argv []string) int {
 	asJSON := fs.Bool("json", false, "emit JSON")
 	dryRun := fs.Bool("dry-run", false, "change nothing")
 	force := fs.Bool("force", false, "also remove unsafe worktrees")
-	trash := fs.Bool("trash", false, "move to OS trash instead of deleting")
 	yes := fs.Bool("yes", false, "skip confirmation")
 	fs.BoolVar(yes, "y", false, "skip confirmation")
 	dirSel := fs.String("dir", "", "selector mode: scan this dir")
@@ -169,41 +168,29 @@ func cmdRemove(argv []string) int {
 		return emitRemoval(*asJSON, nil, exitOK, "no matching worktrees")
 	}
 
-	if *trash && !scan.TrashAvailable() {
-		return fail(*asJSON, exitUsage, cliError{Code: "no_trash",
-			Message: "no OS trash mechanism available here",
-			Hint:    "on Linux install glib (gio) or trash-cli; or drop --trash to delete"})
+	// Refuse unsafe removals unless forced: local work is never destroyed
+	// implicitly.
+	var blocked []target
+	for _, t := range targets {
+		if t.verdict == scan.VerdictUnsafe && !*force {
+			blocked = append(blocked, t)
+		}
 	}
-
-	// Refuse unsafe removals unless forced. Trashing is recoverable, so it is
-	// exempt: local work goes to the trash, not oblivion.
-	if !*trash {
-		var blocked []target
-		for _, t := range targets {
-			if t.verdict == scan.VerdictUnsafe && !*force {
-				blocked = append(blocked, t)
-			}
-		}
-		if len(blocked) > 0 {
-			return fail(*asJSON, exitRefused, cliError{Code: "unsafe_refused",
-				Message: fmt.Sprintf("%d worktree(s) have uncommitted or unpushed work", len(blocked)),
-				Hint:    "pass --force to delete anyway, --trash to move them to the trash, or commit/push first"})
-		}
+	if len(blocked) > 0 {
+		return fail(*asJSON, exitRefused, cliError{Code: "unsafe_refused",
+			Message: fmt.Sprintf("%d worktree(s) have uncommitted or unpushed work", len(blocked)),
+			Hint:    "pass --force to delete anyway, or commit/push first"})
 	}
 
 	if *dryRun {
-		note := "dry-run"
-		if *trash {
-			note = "dry-run (would move to trash)"
-		}
-		return emitRemoval(*asJSON, planResults(targets), exitOK, note)
+		return emitRemoval(*asJSON, planResults(targets), exitOK, "dry-run")
 	}
 	if !*yes && !*asJSON {
 		if !confirm(targets) {
 			return fail(false, exitOK, cliError{Code: "cancelled", Message: "cancelled"})
 		}
 	}
-	results, failed := doRemove(targets, *force, *trash)
+	results, failed := doRemove(targets, *force)
 	code := exitOK
 	if failed > 0 {
 		code = exitPartial

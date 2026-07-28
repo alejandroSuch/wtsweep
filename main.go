@@ -35,7 +35,6 @@ remove flags:
   --dir <dir>         selector mode: remove all matching --verdict under dir
   --dry-run           print what would be removed, change nothing
   --force             also remove unsafe worktrees (uses git worktree remove --force)
-  --trash             move to the OS trash instead of deleting (recoverable)
   --yes, -y           skip the interactive confirmation
 
 Exit codes:
