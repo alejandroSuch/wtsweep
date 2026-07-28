@@ -19,6 +19,7 @@ type target struct {
 	branch   string
 	verdict  scan.Verdict
 	merged   bool
+	locked   bool // git-locked worktree; removal needs --force
 }
 
 type removeResult struct {
@@ -56,7 +57,7 @@ func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, minAge 
 				if minAge > 0 && wt.AgeDays < minAge {
 					continue
 				}
-				ts = append(ts, target{r.Path, wt.Path, wt.Branch, wt.Verdict, wt.Merged})
+				ts = append(ts, target{r.Path, wt.Path, wt.Branch, wt.Verdict, wt.Merged, wt.GitLocked})
 			}
 		}
 		return ts, exitOK
@@ -95,7 +96,7 @@ func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, minAge 
 			return nil, fail(asJSON, exitRefused, cliError{Code: "locked",
 				Message: "refusing to remove the primary worktree", Input: p})
 		}
-		ts = append(ts, target{root, wt.Path, wt.Branch, wt.Verdict, wt.Merged})
+		ts = append(ts, target{root, wt.Path, wt.Branch, wt.Verdict, wt.Merged, wt.GitLocked})
 	}
 	return ts, exitOK
 }

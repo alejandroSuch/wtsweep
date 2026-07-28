@@ -185,18 +185,22 @@ func cmdRemove(argv []string) int {
 		return emitRemoval(*asJSON, nil, exitOK, "no matching worktrees")
 	}
 
-	// Refuse unsafe removals unless forced: local work is never destroyed
-	// implicitly.
-	var blocked []target
-	for _, t := range targets {
-		if t.verdict == scan.VerdictUnsafe && !*force {
-			blocked = append(blocked, t)
+	// Refuse without --force when a target either has local work at risk
+	// (unsafe) or carries a git lock (an explicit claim we won't clear silently).
+	if !*force {
+		var unsafe, locked int
+		for _, t := range targets {
+			if t.verdict == scan.VerdictUnsafe {
+				unsafe++
+			} else if t.locked {
+				locked++
+			}
 		}
-	}
-	if len(blocked) > 0 {
-		return fail(*asJSON, exitRefused, cliError{Code: "unsafe_refused",
-			Message: fmt.Sprintf("%d worktree(s) have uncommitted or unpushed work", len(blocked)),
-			Hint:    "pass --force to delete anyway, or commit/push first"})
+		if unsafe+locked > 0 {
+			return fail(*asJSON, exitRefused, cliError{Code: "force_required",
+				Message: fmt.Sprintf("%d worktree(s) need --force: %d unsafe, %d git-locked", unsafe+locked, unsafe, locked),
+				Hint:    "pass --force to unlock/remove them, or commit/push/unlock first"})
+		}
 	}
 
 	if *dryRun {

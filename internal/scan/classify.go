@@ -49,6 +49,10 @@ func classify(wt *Worktree) {
 	if wt.UpstreamGone {
 		wt.Reasons = append(wt.Reasons, "remote branch gone")
 	}
+	// A git-locked worktree classifies normally, but removal needs --force.
+	if wt.GitLocked {
+		wt.Reasons = append(wt.Reasons, "git-locked (needs --force to remove)")
+	}
 
 	// Jira status is additive context, never the sole basis for deletion.
 	if wt.JiraStatus != "" && wt.JiraStatus != "unknown" {

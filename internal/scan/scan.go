@@ -141,7 +141,7 @@ func scanRepo(repoDir string, opts Options, jira *jiraClient, wtSem chan struct{
 		isPrimary := !primaryTaken
 		primaryTaken = true
 		r.Worktrees = append(r.Worktrees, Worktree{
-			Repo: r.Name, Path: e.path, Branch: e.branch, IsPrimary: isPrimary,
+			Repo: r.Name, Path: e.path, Branch: e.branch, IsPrimary: isPrimary, GitLocked: e.locked,
 		})
 	}
 
@@ -223,5 +223,12 @@ func Remove(repoPath, wtPath string, force bool) error {
 		args = append(args, "--force")
 	}
 	_, err := git(repoPath, args...)
+	if err != nil && force {
+		// A `git worktree lock` refuses removal. Only clear it under force
+		// (the lock is an explicit claim), then retry.
+		if _, e := git(repoPath, "worktree", "unlock", wtPath); e == nil {
+			_, err = git(repoPath, args...)
+		}
+	}
 	return err
 }

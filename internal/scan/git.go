@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -8,12 +9,19 @@ import (
 	"time"
 )
 
-// git runs a git command inside dir and returns trimmed stdout.
+// git runs a git command inside dir and returns trimmed stdout. On failure the
+// error carries git's stderr (e.g. "fatal: ...") instead of a bare exit status.
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+			return "", fmt.Errorf("%s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // isGitRepo reports whether dir is a repo root: the top of a working tree, or
@@ -43,9 +51,11 @@ func sameDir(a, b string) bool {
 
 // worktreeEntry is one record from `git worktree list --porcelain`.
 type worktreeEntry struct {
-	path   string
-	branch string // short name, empty if detached
-	bare   bool
+	path       string
+	branch     string // short name, empty if detached
+	bare       bool
+	locked     bool
+	lockReason string
 }
 
 func listWorktrees(repoDir string) ([]worktreeEntry, error) {
@@ -71,6 +81,9 @@ func listWorktrees(repoDir string) ([]worktreeEntry, error) {
 			cur.branch = strings.TrimPrefix(ref, "refs/heads/")
 		case line == "bare":
 			cur.bare = true
+		case line == "locked" || strings.HasPrefix(line, "locked "):
+			cur.locked = true
+			cur.lockReason = strings.TrimPrefix(strings.TrimPrefix(line, "locked"), " ")
 		}
 	}
 	flush()

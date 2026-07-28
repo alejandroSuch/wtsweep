@@ -37,8 +37,8 @@ type scannedMsg struct {
 
 // removeTarget is one worktree queued for removal.
 type removeTarget struct {
-	repo, path, branch string
-	unsafe, merged     bool
+	repo, path, branch     string
+	unsafe, merged, locked bool
 }
 
 // progressMsg reports one repo finishing during a scan.
@@ -248,7 +248,7 @@ func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		targets, skipped := m.gatherTargets()
 		if len(targets) == 0 {
 			if skipped > 0 {
-				m.status = fmt.Sprintf("skipped %d unsafe (press f to force)", skipped)
+				m.status = fmt.Sprintf("skipped %d needing force: unsafe or git-locked (press f)", skipped)
 			} else {
 				m.status = "nothing to remove"
 			}
@@ -402,11 +402,12 @@ func (m *model) gatherTargets() (targets []removeTarget, skipped int) {
 				continue
 			}
 			unsafe := wt.Verdict == scan.VerdictUnsafe
-			if unsafe && !m.force {
+			// Both local work at risk and a git lock need force to remove.
+			if (unsafe || wt.GitLocked) && !m.force {
 				skipped++
 				continue
 			}
-			targets = append(targets, removeTarget{repo: repoPath, path: wt.Path, branch: wt.Branch, unsafe: unsafe, merged: wt.Merged})
+			targets = append(targets, removeTarget{repo: repoPath, path: wt.Path, branch: wt.Branch, unsafe: unsafe, merged: wt.Merged, locked: wt.GitLocked})
 		}
 	}
 	return targets, skipped
@@ -452,7 +453,7 @@ func (m model) removeCmd(targets []removeTarget, skipped int) tea.Cmd {
 		close(ch)
 		note := fmt.Sprintf("removed %d, failed %d", ok, failed)
 		if skipped > 0 {
-			note += fmt.Sprintf(", skipped %d unsafe", skipped)
+			note += fmt.Sprintf(", skipped %d (need force)", skipped)
 		}
 		return scannedMsg{repos: repos, err: serr, note: note}
 	}

@@ -25,6 +25,7 @@ type Worktree struct {
 	Unpushed     int      `json:"unpushed"`
 	Merged       bool     `json:"merged"`
 	UpstreamGone bool     `json:"upstream_gone"`
+	GitLocked    bool     `json:"git_locked,omitempty"`
 	PRState      string   `json:"pr_state,omitempty"` // merged | closed | open | none
 	PRNumber     int      `json:"pr_number,omitempty"`
 	JiraKey      string   `json:"jira_key,omitempty"`
