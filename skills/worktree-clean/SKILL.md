@@ -55,7 +55,7 @@ from old branches", "tidy my worktrees") under a repo or a folder of repos.
   unless the user explicitly accepts losing that work.
 - Branch on the JSON `error.code` (stderr) and on exit codes, not on message
   text. Exit codes: `0` ok, `2` usage, `3` not found, `4` refused, `5` partial.
-- `--older-than 30d|2w|6h` narrows a sweep to stale worktrees.
+- `--older-than 30d|2w` narrows a sweep to stale worktrees.
 
 ## Installing this skill
 

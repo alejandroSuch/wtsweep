@@ -34,10 +34,15 @@ func ScanWithProgress(target string, opts Options, progress func(done, total int
 	}
 
 	// Scan repos concurrently: each does git + du + optional gh/Jira I/O, so a
-	// directory of many repos is I/O-bound and parallelizes well.
+	// directory of many repos is I/O-bound and parallelizes well. The repo
+	// semaphore bounds how many repos are in flight (fetch/list); the shared
+	// worktree semaphore bounds the total enrich fan-out (git status + gh + du)
+	// across all repos, so a directory of repos each with many worktrees cannot
+	// spawn hundreds of concurrent gh calls and hit rate limits.
 	total := len(repoDirs)
 	results := make([]*Repo, len(repoDirs))
 	sem := make(chan struct{}, runtime.NumCPU())
+	wtSem := make(chan struct{}, max(4, runtime.NumCPU()*2))
 	var wg sync.WaitGroup
 	var pmu sync.Mutex
 	done := 0
@@ -47,7 +52,7 @@ func ScanWithProgress(target string, opts Options, progress func(done, total int
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if r, err := scanRepo(rd, opts, jira); err == nil {
+			if r, err := scanRepo(rd, opts, jira, wtSem); err == nil {
 				results[i] = &r
 			}
 			if progress != nil {
@@ -115,7 +120,7 @@ func discoverRepos(abs string) ([]string, error) {
 	return repos, nil
 }
 
-func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
+func scanRepo(repoDir string, opts Options, jira *jiraClient, wtSem chan struct{}) (Repo, error) {
 	if opts.Fetch {
 		fetchPrune(repoDir) // freshen origin refs so merged/gone checks are accurate
 	}
@@ -126,11 +131,12 @@ func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
 	base := defaultBranch(repoDir)
 	r := Repo{Name: filepath.Base(repoDir), Path: repoDir}
 
-	// Build the worktree list first, flagging the primary (first non-bare).
-	primaryTaken := false
+	// Build the worktree list first, flagging the primary (first non-bare). A
+	// bare repo has no primary working tree, so nothing is flagged there.
+	primaryTaken := len(entries) > 0 && entries[0].bare
 	for _, e := range entries {
 		if e.bare {
-			continue // a bare repo has no primary working tree; all are linked
+			continue
 		}
 		isPrimary := !primaryTaken
 		primaryTaken = true
@@ -156,6 +162,8 @@ func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
 		wg.Add(1)
 		go func(wt *Worktree) {
 			defer wg.Done()
+			wtSem <- struct{}{} // bound total enrich fan-out across all repos
+			defer func() { <-wtSem }()
 			wt.Dirty = isDirty(wt.Path)
 			wt.Unpushed = unpushedCount(wt.Path)
 			wt.Merged = isMerged(repoDir, wt.Branch, base)

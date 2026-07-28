@@ -29,7 +29,7 @@ Common flags:
   --no-pr             skip gh PR lookups (on by default)
   --no-jira           skip Jira status lookups (on by default when a token is set)
   --fetch             git fetch --prune first: accurate merged/gone checks, slower
-  --older-than <age>  only worktrees older than e.g. 30d, 2w, 6h
+  --older-than <age>  only worktrees older than e.g. 30d, 2w
   --verdict <v>       filter/select by verdict (safe|review|unsafe)
 
 remove flags:

@@ -325,6 +325,9 @@ func (m *model) moveToSelectable(dir int) {
 }
 
 func (m *model) toggle() {
+	if m.cursor < 0 || m.cursor >= len(m.rows) {
+		return // no selectable row (e.g. a bare repo with no linked worktrees)
+	}
 	wt := m.wtAt(m.rows[m.cursor])
 	if wt == nil || wt.Verdict == scan.VerdictLocked {
 		return

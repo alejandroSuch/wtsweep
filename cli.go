@@ -117,7 +117,7 @@ func cmdScan(argv []string) int {
 	minAge, ok := parseAgeDays(*olderThan)
 	if !ok {
 		return fail(*asJSON, exitUsage, cliError{Code: "bad_age",
-			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w, 6h"})
+			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w"})
 	}
 	dir := resolveTarget(args, cfg)
 	repos, err := scan.Scan(dir, buildOptions(cfg, *noPR, *noJira, *withSize, *fetch))
@@ -174,7 +174,7 @@ func cmdRemove(argv []string) int {
 	minAge, ok := parseAgeDays(*olderThan)
 	if !ok {
 		return fail(*asJSON, exitUsage, cliError{Code: "bad_age",
-			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w, 6h"})
+			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w"})
 	}
 
 	targets, ec := resolveTargets(args, *dirSel, verdict, minAge, buildOptions(cfg, *noPR, *noJira, false, *fetch), *asJSON)
@@ -310,8 +310,9 @@ func filterRepos(repos []scan.Repo, v scan.Verdict, minAge int) []scan.Repo {
 	return out
 }
 
-// parseAgeDays parses an age like "30d", "2w", "6h" into whole days (rounded
-// down, minimum 0). An empty string means "no age filter" (returns 0, true).
+// parseAgeDays parses an age like "30d" or "2w" into whole days. Sub-day units
+// are rejected rather than silently rounding to 0 (which would disable the
+// filter and, for remove, delete everything). Empty string means "no filter".
 func parseAgeDays(s string) (int, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -319,7 +320,7 @@ func parseAgeDays(s string) (int, bool) {
 	}
 	unit := s[len(s)-1]
 	n, err := strconv.Atoi(s[:len(s)-1])
-	if err != nil || n < 0 {
+	if err != nil || n <= 0 {
 		return 0, false
 	}
 	switch unit {
@@ -327,8 +328,6 @@ func parseAgeDays(s string) (int, bool) {
 		return n, true
 	case 'w':
 		return n * 7, true
-	case 'h':
-		return n / 24, true
 	default:
 		return 0, false
 	}

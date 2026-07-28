@@ -29,6 +29,35 @@ func writeFile(t *testing.T, dir, name, content string) {
 	}
 }
 
+func TestBareRepoNoPrimary(t *testing.T) {
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	gitT(t, base, "init", "-q", "-b", "main", seed)
+	writeFile(t, seed, "f.txt", "x\n")
+	gitT(t, seed, "add", ".")
+	gitT(t, seed, "commit", "-q", "-m", "init")
+
+	bare := filepath.Join(base, "bare.git")
+	gitT(t, base, "clone", "-q", "--bare", seed, bare)
+	gitT(t, bare, "worktree", "add", "-q", filepath.Join(base, "wt-a"), "main")
+
+	if !isGitRepo(bare) {
+		t.Fatal("bare repo should be recognized as a git repo")
+	}
+	r, err := scanRepo(bare, Options{}, nil, make(chan struct{}, 2))
+	if err != nil {
+		t.Fatalf("scanRepo: %v", err)
+	}
+	for _, wt := range r.Worktrees {
+		if wt.IsPrimary {
+			t.Errorf("bare repo must have no primary worktree, got %q", wt.Branch)
+		}
+	}
+	if len(r.Worktrees) == 0 {
+		t.Error("expected the linked worktree to be listed")
+	}
+}
+
 func TestIsMergedSquash(t *testing.T) {
 	repo := t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")

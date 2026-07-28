@@ -16,14 +16,20 @@ func git(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// isGitRepo reports whether dir is the top level of a git working tree.
+// isGitRepo reports whether dir is a repo root: the top of a working tree, or
+// a bare repo whose git dir is dir itself (the canonical `git worktree` layout).
 func isGitRepo(dir string) bool {
-	top, err := git(dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return false
-	}
 	abs, _ := filepath.Abs(dir)
-	return sameDir(top, abs)
+	if top, err := git(dir, "rev-parse", "--show-toplevel"); err == nil {
+		return sameDir(top, abs)
+	}
+	// No work tree: accept only a bare repo located at dir, not a subdir of one.
+	if bare, err := git(dir, "rev-parse", "--is-bare-repository"); err == nil && bare == "true" {
+		if gd, err := git(dir, "rev-parse", "--absolute-git-dir"); err == nil {
+			return sameDir(gd, abs)
+		}
+	}
+	return false
 }
 
 func sameDir(a, b string) bool {
