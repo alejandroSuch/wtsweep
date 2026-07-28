@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,10 +14,28 @@ import (
 )
 
 // Run launches the interactive cleanup TUI over the given target. The initial
-// scan runs asynchronously so the spinner shows immediately.
+// scan runs asynchronously so the spinner shows immediately. The target is
+// resolved to an absolute path so the title is meaningful (e.g. "." or ".."
+// become the real directory) and rescans are stable.
 func Run(target string, opts scan.Options, pruneBranch bool) error {
+	if abs, err := filepath.Abs(target); err == nil {
+		target = abs
+	}
 	_, err := tea.NewProgram(newModel(target, opts, pruneBranch), tea.WithAltScreen()).Run()
 	return err
+}
+
+// displayPath collapses the home prefix to ~ for a compact, canonical title.
+func displayPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if p == home {
+			return "~"
+		}
+		if strings.HasPrefix(p, home+string(os.PathSeparator)) {
+			return "~" + p[len(home):]
+		}
+	}
+	return p
 }
 
 // row is one rendered line: either a repo header or a worktree.
@@ -477,7 +496,7 @@ func (m model) View() string {
 	if m.loading && len(m.repos) == 0 {
 		where := m.scanName
 		if where == "" {
-			where = m.target
+			where = displayPath(m.target)
 		}
 		return fmt.Sprintf("\n  %s %s  %s\n", m.spinner.View(),
 			m.loadMsg, styleDim.Render(where))
@@ -501,7 +520,7 @@ func (m model) View() string {
 	if m.opts.WithSize {
 		total = styleDim.Render("  · " + fmtMB(m.reclaimableSize()) + " reclaimable")
 	}
-	b.WriteString(styleHeader.Render("wtsweep") + styleDim.Render("  "+m.target) + total + scroll + busy + "\n\n")
+	b.WriteString(styleHeader.Render("wtsweep") + styleDim.Render("  "+displayPath(m.target)) + total + scroll + busy + "\n\n")
 
 	// Fixed column header (does not scroll with the list). The 6-space lead
 	// aligns past the cursor (2) + checkbox (3) + gap (1) of each row.
