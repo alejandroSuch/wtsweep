@@ -122,6 +122,7 @@ Precedence: **flag > env > config file > default**. File lives at
 | fetch before scan  | `WTSWEEP_FETCH`   | `fetch`            |
 | prune merged branch| `WTSWEEP_PRUNE_BRANCH` | `prune_branch` |
 | protected branches | `WTSWEEP_PROTECT` | `protect_branches` |
+| disable update check| `WTSWEEP_NO_UPDATE_CHECK` | `no_update_check` |
 | Jira base URL      | `JIRA_BASE_URL`   | `jira_base_url`    |
 | Jira email         | `JIRA_EMAIL`      | `jira_email`       |
 | Jira token         | `JIRA_TOKEN`      | `jira_token` (file is 0600) |
@@ -134,4 +135,16 @@ via env. `wtsweep config show` reports the resolved values (token as a boolean).
 - Never removes a worktree with uncommitted or unpushed work without `--force`.
 - Never removes the primary worktree or a protected branch (`main`, `master`,
   `develop` by default; configurable).
+- A git-locked worktree needs `--force` too; wtsweep won't clear the lock silently.
 - `--dry-run` and the TUI confirmation show exactly what will be removed first.
+
+## Update check
+
+Interactive runs check GitHub for a newer release at most once a day (cached,
+best-effort, never blocks) and print a one-line notice to stderr. It is skipped
+for `--json`/`--quiet`, non-terminals, and `dev` builds. Disable with
+`WTSWEEP_NO_UPDATE_CHECK=1` or `no_update_check` in the config.
+
+## License
+
+[MIT](LICENSE) © Alejandro Such

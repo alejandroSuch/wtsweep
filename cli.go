@@ -11,7 +11,14 @@ import (
 	"github.com/alejandroSuch/wtsweep/internal/config"
 	"github.com/alejandroSuch/wtsweep/internal/scan"
 	"github.com/alejandroSuch/wtsweep/internal/tui"
+	"github.com/alejandroSuch/wtsweep/internal/update"
 )
+
+// updateEnabled reports whether the once-a-day new-release check should run:
+// only for interactive stderr and when not disabled in config/env.
+func updateEnabled(cfg config.Config) bool {
+	return !cfg.NoUpdateCheck && isatty(os.Stderr)
+}
 
 // parseFlags parses argv allowing flags and positional args to be interspersed
 // (Go's flag package stops at the first positional). Returns the collected
@@ -142,6 +149,11 @@ func cmdScan(argv []string) int {
 		enc.Encode(repos)
 	default:
 		printText(repos)
+		if updateEnabled(cfg) {
+			if n := update.Notice(version); n != "" {
+				fmt.Fprintln(os.Stderr, n)
+			}
+		}
 	}
 	return exitOK
 }
@@ -237,7 +249,11 @@ func cmdTUI(argv []string) int {
 			Message: "tui requires an interactive terminal", Hint: "use `wtsweep scan --json` or `wtsweep remove` for agents"})
 	}
 	dir := resolveTarget(args, cfg)
-	if err := tui.Run(dir, buildOptions(cfg, *noPR, *noJira, *withSize, *fetch), *pruneBranch); err != nil {
+	upd := ""
+	if updateEnabled(cfg) {
+		upd = version
+	}
+	if err := tui.Run(dir, buildOptions(cfg, *noPR, *noJira, *withSize, *fetch), *pruneBranch, upd); err != nil {
 		return fail(false, exitNotFound, cliError{Code: "tui_error", Message: err.Error()})
 	}
 	return exitOK

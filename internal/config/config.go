@@ -20,8 +20,9 @@ type Config struct {
 	NoPR            bool     `json:"no_pr"`
 	NoJira          bool     `json:"no_jira"`
 	Size            bool     `json:"size"`
-	Fetch           bool     `json:"fetch"`        // git fetch --prune before scanning
-	PruneBranch     bool     `json:"prune_branch"` // delete the local branch when removing a merged worktree
+	Fetch           bool     `json:"fetch"`           // git fetch --prune before scanning
+	PruneBranch     bool     `json:"prune_branch"`    // delete the local branch when removing a merged worktree
+	NoUpdateCheck   bool     `json:"no_update_check"` // disable the once-a-day new-release check
 	ProtectBranches []string `json:"protect_branches"`
 	JiraBaseURL     string   `json:"jira_base_url"`
 	JiraEmail       string   `json:"jira_email"`
@@ -71,6 +72,7 @@ func (c *Config) merge(o Config) {
 	c.Size = c.Size || o.Size
 	c.Fetch = c.Fetch || o.Fetch
 	c.PruneBranch = c.PruneBranch || o.PruneBranch
+	c.NoUpdateCheck = c.NoUpdateCheck || o.NoUpdateCheck
 	if len(o.ProtectBranches) > 0 {
 		c.ProtectBranches = o.ProtectBranches
 	}
@@ -103,6 +105,9 @@ func (c *Config) applyEnv() {
 	}
 	if b, ok := envBool("WTSWEEP_PRUNE_BRANCH"); ok {
 		c.PruneBranch = b
+	}
+	if b, ok := envBool("WTSWEEP_NO_UPDATE_CHECK"); ok {
+		c.NoUpdateCheck = b
 	}
 	if v := os.Getenv("WTSWEEP_PROTECT"); v != "" {
 		c.ProtectBranches = splitList(v)

@@ -47,7 +47,7 @@ Exit codes:
 Config & env (precedence: flag > env > config file > default):
   config file  ~/.config/wtsweep/config.json (XDG_CONFIG_HOME honored; see config init)
   WTSWEEP_TARGET / WTSWEEP_NO_PR / WTSWEEP_NO_JIRA / WTSWEEP_SIZE / WTSWEEP_PROTECT
-  WTSWEEP_FETCH / WTSWEEP_PRUNE_BRANCH
+  WTSWEEP_FETCH / WTSWEEP_PRUNE_BRANCH / WTSWEEP_NO_UPDATE_CHECK
   JIRA_BASE_URL / JIRA_EMAIL (config or env), JIRA_TOKEN (env only, never in config)
 
 Examples:

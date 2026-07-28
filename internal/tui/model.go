@@ -11,17 +11,20 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/alejandroSuch/wtsweep/internal/scan"
+	"github.com/alejandroSuch/wtsweep/internal/update"
 )
 
 // Run launches the interactive cleanup TUI over the given target. The initial
 // scan runs asynchronously so the spinner shows immediately. The target is
 // resolved to an absolute path so the title is meaningful (e.g. "." or ".."
 // become the real directory) and rescans are stable.
-func Run(target string, opts scan.Options, pruneBranch bool) error {
+// version is the current build version for the background update check; "" or
+// "dev" disables it.
+func Run(target string, opts scan.Options, pruneBranch bool, version string) error {
 	if abs, err := filepath.Abs(target); err == nil {
 		target = abs
 	}
-	_, err := tea.NewProgram(newModel(target, opts, pruneBranch), tea.WithAltScreen()).Run()
+	_, err := tea.NewProgram(newModel(target, opts, pruneBranch, version), tea.WithAltScreen()).Run()
 	return err
 }
 
@@ -86,12 +89,14 @@ type model struct {
 	loadMsg     string          // what the spinner is doing
 	scanName    string          // repo currently reported by scan progress
 	pruneBranch bool            // delete the local branch when removing a merged worktree
+	version     string          // current build; drives the background update check
+	updateMsg   string          // "↑ vX available" once the check finds a newer release
 	progress    chan progressMsg
 	status      string
 	spinner     spinner.Model
 }
 
-func newModel(target string, opts scan.Options, pruneBranch bool) model {
+func newModel(target string, opts scan.Options, pruneBranch bool, version string) model {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = styleCursor
@@ -102,8 +107,23 @@ func newModel(target string, opts scan.Options, pruneBranch bool) model {
 		loading:     true,
 		loadMsg:     "scanning",
 		pruneBranch: pruneBranch,
+		version:     version,
 		progress:    make(chan progressMsg, 128),
 		spinner:     sp,
+	}
+}
+
+// updateResultMsg carries the background update check's outcome.
+type updateResultMsg struct{ notice string }
+
+// updateCmd checks for a newer release off the event loop.
+func (m model) updateCmd() tea.Cmd {
+	v := m.version
+	return func() tea.Msg {
+		if tag, ok := update.Check(v); ok {
+			return updateResultMsg{notice: "↑ " + tag + " available (go install …@latest)"}
+		}
+		return updateResultMsg{}
 	}
 }
 
@@ -166,7 +186,11 @@ func (m *model) wtAt(r row) *scan.Worktree {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, m.scanCmd(), waitProgress(m.progress))
+	cmds := []tea.Cmd{m.spinner.Tick, m.scanCmd(), waitProgress(m.progress)}
+	if m.version != "" {
+		cmds = append(cmds, m.updateCmd())
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -187,6 +211,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadMsg = fmt.Sprintf("scanning %d/%d", msg.done, msg.total)
 		return m, waitProgress(m.progress)
 	case progressDoneMsg:
+		return m, nil
+	case updateResultMsg:
+		m.updateMsg = msg.notice
 		return m, nil
 	case scannedMsg:
 		m.loading = false
@@ -286,6 +313,9 @@ func (m model) viewportRows() int {
 	chrome := 6 // title + blank + column header + footer help + status + margin
 	if m.confirm {
 		chrome += 3 // the bordered alert window takes extra lines
+	}
+	if m.updateMsg != "" {
+		chrome++ // the update badge adds a footer line
 	}
 	if m.height <= 0 {
 		return 20 // before the first WindowSizeMsg
@@ -574,7 +604,11 @@ func (m model) footer() string {
 	if m.status != "" {
 		status = "\n" + styleDim.Render(m.status)
 	}
-	return styleDim.Render(fmt.Sprintf(help, m.force)) + sel + status
+	upd := ""
+	if m.updateMsg != "" {
+		upd = "\n" + styleCursor.Render(m.updateMsg)
+	}
+	return styleDim.Render(fmt.Sprintf(help, m.force)) + sel + status + upd
 }
 
 // confirmAlert renders the delete confirmation as a bordered alert window.
