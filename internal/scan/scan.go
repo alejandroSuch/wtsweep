@@ -160,7 +160,9 @@ func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
 			if opts.WithSize {
 				wt.ReclaimMB = dirSizeMB(wt.Path)
 			}
-			if opts.WithPR {
+			// Query the PR only when git could not already prove the branch is
+			// merged: a network round-trip per worktree is the scan bottleneck.
+			if opts.WithPR && !wt.Merged {
 				wt.PRState, wt.PRNumber = lookupPR(repoDir, wt.Branch)
 			}
 			if wt.JiraKey = jiraKeyFromBranch(wt.Branch); wt.JiraKey != "" && jira != nil {

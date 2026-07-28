@@ -106,8 +106,9 @@ func unpushedCount(wtPath string) int {
 	return n
 }
 
-// isMerged reports whether branch is fully contained in the default branch
-// (checked against both the local and origin ref).
+// isMerged reports whether branch is fully contained in the default branch,
+// checked against both the local and origin ref. It catches ordinary/fast
+// forward merges (is-ancestor) and squash merges (patchMerged).
 func isMerged(repoDir, branch, base string) bool {
 	if branch == "" || branch == base {
 		return false
@@ -119,8 +120,37 @@ func isMerged(repoDir, branch, base string) bool {
 		if _, err := git(repoDir, "merge-base", "--is-ancestor", branch, tip); err == nil {
 			return true
 		}
+		if patchMerged(repoDir, branch, tip) {
+			return true
+		}
 	}
 	return false
+}
+
+// patchMerged detects a squash merge: the branch's cumulative diff already
+// exists in tip as a single commit, so the branch tip is not an ancestor.
+// It builds an ephemeral commit holding the branch's tree with the merge-base
+// as parent, then asks `git cherry` (which compares by patch-id) whether tip
+// already contains an equivalent patch.
+func patchMerged(repoDir, branch, tip string) bool {
+	mb, err := git(repoDir, "merge-base", tip, branch)
+	if err != nil || mb == "" {
+		return false
+	}
+	tree, err := git(repoDir, "rev-parse", branch+"^{tree}")
+	if err != nil {
+		return false
+	}
+	fake, err := git(repoDir, "commit-tree", tree, "-p", mb, "-m", "wtsweep-squash-probe")
+	if err != nil || fake == "" {
+		return false
+	}
+	out, err := git(repoDir, "cherry", tip, fake)
+	if err != nil {
+		return false
+	}
+	// cherry prefixes "-" when tip already has an equivalent patch, "+" if not.
+	return strings.HasPrefix(strings.TrimSpace(out), "-")
 }
 
 // lastCommitAgeDays returns the age in days of the worktree's HEAD commit.
