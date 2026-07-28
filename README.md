@@ -4,6 +4,33 @@ Classify and clean up git worktrees across a repo or a directory of repos. One
 core, two frontends: an agent-friendly CLI (`scan --json`, `remove`) and an
 interactive TUI (`tui`).
 
+## What it looks like
+
+`wtsweep tui ~/projects --size` (verdicts are colored in the real terminal):
+
+```
+ wtsweep  ~/projects  · 2.9 GB reclaimable  [1-12/47]
+
+        verdict branch                          size   age  reasons
+ api-gateway
+   [x]  safe    AGP-412-rate-limit-headers       142MB   12d  PR #318 merged, remote branch gone
+   [ ]  review  chore/bump-otel-sdk               88MB    3d  not merged, no closed PR
+ core-tools
+    ·   locked  main                               0MB    1d  primary worktree of the repo
+   [x]  safe    AGP-403-deterministic-scoring    151MB   41d  branch merged into default branch, AGP-403: Done
+ ▸ [x]  safe    GKCS-9176-release-fixup            1MB    6d  PR #75 merged
+   [ ]  unsafe  hotfix/token-refresh             210MB    0d  uncommitted changes, 2 unpushed commit(s)
+   [ ]  safe    kepler/agent-run-5cec…            34MB    9d  branch merged into default branch, git-locked (needs --force to remove)
+ merge-mate
+    ·   locked  develop                            0MB    2d  protected branch (develop)
+   [x]  safe    MM-142-conflict-eval-fixture      47MB   21d  branch merged into default branch
+
+ 3 selected · frees 341 MB
+ ↑/↓ move · space select · a all-safe · f force:false · d delete · r rescan · q quit
+```
+
+The `scan --json` output feeds agents; see [AGENTS.md](AGENTS.md).
+
 ## Why
 
 `git worktree prune` only removes entries whose directory is already gone. It
