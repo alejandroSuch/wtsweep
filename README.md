@@ -1,0 +1,90 @@
+# wtsweep
+
+Classify and clean up git worktrees across a repo or a directory of repos. One
+core, two frontends: an agent-friendly CLI (`scan --json`, `remove`) and an
+interactive TUI (`tui`).
+
+## Why
+
+`git worktree prune` only removes entries whose directory is already gone. It
+never tells you *which live worktrees are safe to delete*. wtsweep answers that
+by crossing three signals and refusing to destroy local work.
+
+## Verdicts
+
+| verdict  | meaning                                             | removable            |
+|----------|-----------------------------------------------------|----------------------|
+| `safe`   | clean, pushed, and merged (or PR merged/closed)     | yes                  |
+| `review` | clean and pushed but not merged                     | yes, with intent     |
+| `unsafe` | uncommitted or unpushed work                        | only with `--force`  |
+| `locked` | primary worktree or a protected branch              | never                |
+
+Signals: **git** (merged / dirty / unpushed / age), **gh** (PR state, opt-out
+with `--no-pr`), **Jira** (ticket status, opt-in `--jira`; informational only,
+never the sole basis for deletion).
+
+## Install
+
+```
+go build -o wtsweep .
+```
+
+Requires `git`; `gh` for PR state (uses your existing auth).
+
+## Usage
+
+```
+wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--jira] [--size] [--verdict v]
+wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--yes] [--json]
+wtsweep tui    [dir]                                  (interactive, TTY only)
+wtsweep config path|show|init
+wtsweep schema
+```
+
+Examples:
+
+```
+# see what's reclaimable
+wtsweep scan ~/projects --json
+
+# list safe worktree paths for piping
+wtsweep scan ~/projects --quiet --verdict safe
+
+# preview then delete all safe worktrees under a dir
+wtsweep remove --dir ~/projects --verdict safe --dry-run --json
+wtsweep remove --dir ~/projects --verdict safe --yes --json
+
+# delete specific worktrees (unsafe ones need --force)
+wtsweep remove /path/to/wt --yes
+```
+
+## Agents
+
+The CLI is built for non-interactive use: `--json` to stdout, diagnostics and
+structured errors to stderr, a stable exit-code contract, `--dry-run` before
+mutations, `--yes` to skip prompts, and `wtsweep schema` for self-description.
+See [AGENTS.md](AGENTS.md).
+
+## Config & env
+
+Precedence: **flag > env > config file > default**. File lives at
+`~/.config/wtsweep/config.json` (`XDG_CONFIG_HOME` honored). Scaffold it with
+`wtsweep config init`.
+
+| setting            | env               | config key         |
+|--------------------|-------------------|--------------------|
+| default target     | `WTSWEEP_TARGET`  | `target`           |
+| skip PR lookups    | `WTSWEEP_NO_PR`   | `no_pr`            |
+| Jira enrichment    | `WTSWEEP_JIRA`    | `jira`             |
+| compute size       | `WTSWEEP_SIZE`    | `size`             |
+| protected branches | `WTSWEEP_PROTECT` | `protect_branches` |
+| Jira base URL      | `JIRA_BASE_URL`   | `jira_base_url`    |
+| Jira email         | `JIRA_EMAIL`      | `jira_email`       |
+| Jira token         | `JIRA_TOKEN`      | env only, never persisted |
+
+## Safety
+
+- Never removes a worktree with uncommitted or unpushed work without `--force`.
+- Never removes the primary worktree or a protected branch (`main`, `master`,
+  `develop` by default; configurable).
+- `--dry-run` and the TUI confirmation show exactly what will be removed first.

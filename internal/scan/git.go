@@ -1,0 +1,155 @@
+package scan
+
+import (
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// git runs a git command inside dir and returns trimmed stdout.
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// isGitRepo reports whether dir is the top level of a git working tree.
+func isGitRepo(dir string) bool {
+	top, err := git(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false
+	}
+	abs, _ := filepath.Abs(dir)
+	return sameDir(top, abs)
+}
+
+func sameDir(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	if err1 == nil && err2 == nil {
+		return ra == rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// worktreeEntry is one record from `git worktree list --porcelain`.
+type worktreeEntry struct {
+	path   string
+	branch string // short name, empty if detached
+	bare   bool
+}
+
+func listWorktrees(repoDir string) ([]worktreeEntry, error) {
+	out, err := git(repoDir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var entries []worktreeEntry
+	var cur worktreeEntry
+	flush := func() {
+		if cur.path != "" {
+			entries = append(entries, cur)
+		}
+		cur = worktreeEntry{}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			flush()
+			cur.path = strings.TrimPrefix(line, "worktree ")
+		case strings.HasPrefix(line, "branch "):
+			ref := strings.TrimPrefix(line, "branch ")
+			cur.branch = strings.TrimPrefix(ref, "refs/heads/")
+		case line == "bare":
+			cur.bare = true
+		}
+	}
+	flush()
+	return entries, nil
+}
+
+// defaultBranch resolves the repo's default branch (origin/HEAD, then main/master).
+func defaultBranch(repoDir string) string {
+	if ref, err := git(repoDir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && ref != "" {
+		return strings.TrimPrefix(ref, "refs/remotes/origin/")
+	}
+	for _, b := range []string{"main", "master"} {
+		if _, err := git(repoDir, "rev-parse", "--verify", "--quiet", "refs/heads/"+b); err == nil {
+			return b
+		}
+	}
+	return "main"
+}
+
+// isDirty reports whether the worktree has uncommitted changes.
+func isDirty(wtPath string) bool {
+	out, err := git(wtPath, "status", "--porcelain")
+	return err == nil && out != ""
+}
+
+// unpushedCount counts commits on the current branch not present on its
+// upstream. Returns 0 when there is no upstream (nothing to lose remotely
+// beyond what merge/PR state already covers).
+func unpushedCount(wtPath string) int {
+	up, err := git(wtPath, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	if err != nil || up == "" {
+		return 0
+	}
+	out, err := git(wtPath, "rev-list", "--count", up+"..HEAD")
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(out)
+	return n
+}
+
+// isMerged reports whether branch is fully contained in the default branch
+// (checked against both the local and origin ref).
+func isMerged(repoDir, branch, base string) bool {
+	if branch == "" || branch == base {
+		return false
+	}
+	for _, tip := range []string{base, "origin/" + base} {
+		if _, err := git(repoDir, "rev-parse", "--verify", "--quiet", tip); err != nil {
+			continue
+		}
+		if _, err := git(repoDir, "merge-base", "--is-ancestor", branch, tip); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// lastCommitAgeDays returns the age in days of the worktree's HEAD commit.
+func lastCommitAgeDays(wtPath string) int {
+	out, err := git(wtPath, "log", "-1", "--format=%ct")
+	if err != nil || out == "" {
+		return 0
+	}
+	ts, err := strconv.ParseInt(out, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return int(time.Since(time.Unix(ts, 0)).Hours() / 24)
+}
+
+// dirSizeMB returns the on-disk size of path in megabytes via `du`, which is
+// far faster than walking the tree in Go over large node_modules-style dirs.
+func dirSizeMB(path string) int64 {
+	out, err := exec.Command("du", "-sk", path).Output()
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return 0
+	}
+	kb, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return kb / 1024
+}
