@@ -43,6 +43,9 @@ without a TTY and exits 4).
    ```
    wtsweep remove <path>... --yes --json
    ```
+   Add `--prune-branch` to also delete the local branch of each merged
+   worktree. Add `--fetch` (to scan or remove) for an accurate merged check via
+   `git fetch --prune` first; it is slower and mutates remote-tracking refs.
 
 ## Rules
 

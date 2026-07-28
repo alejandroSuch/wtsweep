@@ -44,6 +44,12 @@ func classify(wt *Worktree) {
 		wt.Reasons = append(wt.Reasons, "not merged, no closed PR")
 	}
 
+	// Upstream gone is informational: it hints the remote branch was deleted,
+	// but on its own it does not prove the work landed, so it never sets safe.
+	if wt.UpstreamGone {
+		wt.Reasons = append(wt.Reasons, "remote branch gone")
+	}
+
 	// Jira status is additive context, never the sole basis for deletion.
 	if wt.JiraStatus != "" && wt.JiraStatus != "unknown" {
 		wt.Reasons = append(wt.Reasons, fmt.Sprintf("%s: %s", wt.JiraKey, wt.JiraStatus))

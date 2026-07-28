@@ -27,7 +27,9 @@ deletion).
 ## Install
 
 ```
-go build -o wtsweep .
+make install          # go install . -> $(go env GOPATH)/bin (put it on PATH)
+# or just build locally:
+make build            # ./wtsweep
 ```
 
 Requires `git`; `gh` for PR state (uses your existing auth).
@@ -35,8 +37,8 @@ Requires `git`; `gh` for PR state (uses your existing auth).
 ## Usage
 
 ```
-wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--no-jira] [--size] [--verdict v]
-wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--yes] [--json]
+wtsweep scan   [dir] [--json|--quiet] [--no-pr] [--no-jira] [--size] [--fetch] [--older-than 30d] [--verdict v]
+wtsweep remove [path...] | --dir <dir> --verdict <v>  [--dry-run] [--force] [--prune-branch] [--yes] [--json]
 wtsweep tui    [dir]                                  (interactive, TTY only)
 wtsweep config path|show|init
 ```
@@ -62,7 +64,9 @@ wtsweep remove /path/to/wt --yes
 
 The CLI is built for non-interactive use: `--json` to stdout, diagnostics and
 structured errors to stderr, a stable exit-code contract, `--dry-run` before
-mutations, and `--yes` to skip prompts.
+mutations, and `--yes` to skip prompts. See [AGENTS.md](AGENTS.md) for the
+contract and [`skills/worktree-clean`](skills/worktree-clean/SKILL.md) for a
+portable playbook any agent runner can follow.
 See [AGENTS.md](AGENTS.md).
 
 ## Config & env
@@ -77,6 +81,8 @@ Precedence: **flag > env > config file > default**. File lives at
 | skip PR lookups    | `WTSWEEP_NO_PR`   | `no_pr`            |
 | Jira enrichment    | `WTSWEEP_JIRA`    | `jira`             |
 | compute size       | `WTSWEEP_SIZE`    | `size`             |
+| fetch before scan  | `WTSWEEP_FETCH`   | `fetch`            |
+| prune merged branch| `WTSWEEP_PRUNE_BRANCH` | `prune_branch` |
 | protected branches | `WTSWEEP_PROTECT` | `protect_branches` |
 | Jira base URL      | `JIRA_BASE_URL`   | `jira_base_url`    |
 | Jira email         | `JIRA_EMAIL`      | `jira_email`       |

@@ -28,12 +28,15 @@ Common flags:
   --quiet, -q         bare worktree paths, one per line (scan only)
   --no-pr             skip gh PR lookups (on by default)
   --no-jira           skip Jira status lookups (on by default when a token is set)
+  --fetch             git fetch --prune first: accurate merged/gone checks, slower
+  --older-than <age>  only worktrees older than e.g. 30d, 2w, 6h
   --verdict <v>       filter/select by verdict (safe|review|unsafe)
 
 remove flags:
   --dir <dir>         selector mode: remove all matching --verdict under dir
   --dry-run           print what would be removed, change nothing
   --force             also remove unsafe worktrees (uses git worktree remove --force)
+  --prune-branch      also delete the local branch of each merged worktree
   --yes, -y           skip the interactive confirmation
 
 Exit codes:
@@ -43,6 +46,7 @@ Exit codes:
 Config & env (precedence: flag > env > config file > default):
   config file  ~/.config/wtsweep/config.json (XDG_CONFIG_HOME honored; see config init)
   WTSWEEP_TARGET / WTSWEEP_NO_PR / WTSWEEP_NO_JIRA / WTSWEEP_SIZE / WTSWEEP_PROTECT
+  WTSWEEP_FETCH / WTSWEEP_PRUNE_BRANCH
   JIRA_BASE_URL / JIRA_EMAIL (config or env), JIRA_TOKEN (env only, never in config)
 
 Examples:

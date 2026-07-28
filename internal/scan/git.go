@@ -153,6 +153,43 @@ func patchMerged(repoDir, branch, tip string) bool {
 	return strings.HasPrefix(strings.TrimSpace(out), "-")
 }
 
+// fetchPrune refreshes remote-tracking refs and prunes deleted remotes. It is
+// best-effort: offline or auth failures are ignored so the scan falls back to
+// local refs.
+func fetchPrune(repoDir string) {
+	_, _ = git(repoDir, "fetch", "--prune", "--quiet")
+}
+
+// upstreamGone reports whether the branch's configured upstream no longer
+// exists on the remote (e.g. the remote branch was deleted after a merge).
+// Requires a recent fetch --prune to be meaningful.
+func upstreamGone(repoDir, branch string) bool {
+	if branch == "" {
+		return false
+	}
+	out, err := git(repoDir, "for-each-ref", "--format=%(upstream:track,nobracket)", "refs/heads/"+branch)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(out, "gone")
+}
+
+// DeleteBranch removes a local branch. force uses `git branch -D`, needed for
+// squash-merged branches (whose tip is not an ancestor of the base, so the
+// safe `-d` refuses them). Callers gate force on wtsweep's own merged
+// determination. Returns whether the branch was deleted.
+func DeleteBranch(repoDir, branch string, force bool) bool {
+	if branch == "" {
+		return false
+	}
+	flag := "-d"
+	if force {
+		flag = "-D"
+	}
+	_, err := git(repoDir, "branch", flag, branch)
+	return err == nil
+}
+
 // lastCommitAgeDays returns the age in days of the worktree's HEAD commit.
 func lastCommitAgeDays(wtPath string) int {
 	out, err := git(wtPath, "log", "-1", "--format=%ct")

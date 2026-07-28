@@ -14,8 +14,8 @@ import (
 
 // Run launches the interactive cleanup TUI over the given target. The initial
 // scan runs asynchronously so the spinner shows immediately.
-func Run(target string, opts scan.Options) error {
-	_, err := tea.NewProgram(newModel(target, opts), tea.WithAltScreen()).Run()
+func Run(target string, opts scan.Options, pruneBranch bool) error {
+	_, err := tea.NewProgram(newModel(target, opts, pruneBranch), tea.WithAltScreen()).Run()
 	return err
 }
 
@@ -37,8 +37,8 @@ type scannedMsg struct {
 
 // removeTarget is one worktree queued for removal.
 type removeTarget struct {
-	repo, path string
-	unsafe     bool
+	repo, path, branch string
+	unsafe, merged     bool
 }
 
 // progressMsg reports one repo finishing during a scan.
@@ -56,33 +56,35 @@ type model struct {
 	repos  []scan.Repo
 	rows   []row
 
-	cursor   int
-	offset   int // index of the first visible row (scroll position)
-	width    int
-	height   int
-	selected map[string]bool // keyed by worktree path
-	force    bool            // include unsafe worktrees when deleting
-	confirm  bool            // showing the delete confirmation
-	loading  bool            // a scan is in flight
-	loadMsg  string          // what the spinner is doing
-	scanName string          // repo currently reported by scan progress
-	progress chan progressMsg
-	status   string
-	spinner  spinner.Model
+	cursor      int
+	offset      int // index of the first visible row (scroll position)
+	width       int
+	height      int
+	selected    map[string]bool // keyed by worktree path
+	force       bool            // include unsafe worktrees when deleting
+	confirm     bool            // showing the delete confirmation
+	loading     bool            // a scan is in flight
+	loadMsg     string          // what the spinner is doing
+	scanName    string          // repo currently reported by scan progress
+	pruneBranch bool            // delete the local branch when removing a merged worktree
+	progress    chan progressMsg
+	status      string
+	spinner     spinner.Model
 }
 
-func newModel(target string, opts scan.Options) model {
+func newModel(target string, opts scan.Options, pruneBranch bool) model {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = styleCursor
 	return model{
-		target:   target,
-		opts:     opts,
-		selected: map[string]bool{},
-		loading:  true,
-		loadMsg:  "scanning",
-		progress: make(chan progressMsg, 128),
-		spinner:  sp,
+		target:      target,
+		opts:        opts,
+		selected:    map[string]bool{},
+		loading:     true,
+		loadMsg:     "scanning",
+		pruneBranch: pruneBranch,
+		progress:    make(chan progressMsg, 128),
+		spinner:     sp,
 	}
 }
 
@@ -246,7 +248,7 @@ func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		targets, skipped := m.gatherTargets()
 		if len(targets) == 0 {
 			if skipped > 0 {
-				m.status = fmt.Sprintf("skipped %d unsafe (press f to force or t to trash)", skipped)
+				m.status = fmt.Sprintf("skipped %d unsafe (press f to force)", skipped)
 			} else {
 				m.status = "nothing to remove"
 			}
@@ -401,7 +403,7 @@ func (m *model) gatherTargets() (targets []removeTarget, skipped int) {
 				skipped++
 				continue
 			}
-			targets = append(targets, removeTarget{repo: repoPath, path: wt.Path, unsafe: unsafe})
+			targets = append(targets, removeTarget{repo: repoPath, path: wt.Path, branch: wt.Branch, unsafe: unsafe, merged: wt.Merged})
 		}
 	}
 	return targets, skipped
@@ -419,7 +421,7 @@ func (m *model) startRemoval(targets []removeTarget, skipped int) tea.Cmd {
 }
 
 func (m model) removeCmd(targets []removeTarget, skipped int) tea.Cmd {
-	ch, force := m.progress, m.force
+	ch, force, prune := m.progress, m.force, m.pruneBranch
 	target, opts := m.target, m.opts
 	return func() tea.Msg {
 		total := len(targets)
@@ -429,6 +431,9 @@ func (m model) removeCmd(targets []removeTarget, skipped int) tea.Cmd {
 				failed++
 			} else {
 				ok++
+				if prune && t.merged {
+					scan.DeleteBranch(t.repo, t.branch, true)
+				}
 			}
 			select {
 			case ch <- progressMsg{done: i + 1, total: total, name: "removing " + filepath.Base(t.path)}:

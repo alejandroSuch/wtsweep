@@ -116,6 +116,9 @@ func discoverRepos(abs string) ([]string, error) {
 }
 
 func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
+	if opts.Fetch {
+		fetchPrune(repoDir) // freshen origin refs so merged/gone checks are accurate
+	}
 	entries, err := listWorktrees(repoDir)
 	if err != nil {
 		return Repo{}, err
@@ -156,6 +159,7 @@ func scanRepo(repoDir string, opts Options, jira *jiraClient) (Repo, error) {
 			wt.Dirty = isDirty(wt.Path)
 			wt.Unpushed = unpushedCount(wt.Path)
 			wt.Merged = isMerged(repoDir, wt.Branch, base)
+			wt.UpstreamGone = upstreamGone(repoDir, wt.Branch)
 			wt.AgeDays = lastCommitAgeDays(wt.Path)
 			if opts.WithSize {
 				wt.ReclaimMB = dirSizeMB(wt.Path)

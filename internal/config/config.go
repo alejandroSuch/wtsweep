@@ -20,6 +20,8 @@ type Config struct {
 	NoPR            bool     `json:"no_pr"`
 	NoJira          bool     `json:"no_jira"`
 	Size            bool     `json:"size"`
+	Fetch           bool     `json:"fetch"`        // git fetch --prune before scanning
+	PruneBranch     bool     `json:"prune_branch"` // delete the local branch when removing a merged worktree
 	ProtectBranches []string `json:"protect_branches"`
 	JiraBaseURL     string   `json:"jira_base_url"`
 	JiraEmail       string   `json:"jira_email"`
@@ -67,6 +69,8 @@ func (c *Config) merge(o Config) {
 	c.NoPR = c.NoPR || o.NoPR
 	c.NoJira = c.NoJira || o.NoJira
 	c.Size = c.Size || o.Size
+	c.Fetch = c.Fetch || o.Fetch
+	c.PruneBranch = c.PruneBranch || o.PruneBranch
 	if len(o.ProtectBranches) > 0 {
 		c.ProtectBranches = o.ProtectBranches
 	}
@@ -93,6 +97,12 @@ func (c *Config) applyEnv() {
 	}
 	if b, ok := envBool("WTSWEEP_SIZE"); ok {
 		c.Size = b
+	}
+	if b, ok := envBool("WTSWEEP_FETCH"); ok {
+		c.Fetch = b
+	}
+	if b, ok := envBool("WTSWEEP_PRUNE_BRANCH"); ok {
+		c.PruneBranch = b
 	}
 	if v := os.Getenv("WTSWEEP_PROTECT"); v != "" {
 		c.ProtectBranches = splitList(v)

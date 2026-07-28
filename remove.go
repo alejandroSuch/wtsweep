@@ -18,19 +18,21 @@ type target struct {
 	wtPath   string
 	branch   string
 	verdict  scan.Verdict
+	merged   bool
 }
 
 type removeResult struct {
-	Path    string       `json:"path"`
-	Branch  string       `json:"branch"`
-	Verdict scan.Verdict `json:"verdict"`
-	Status  string       `json:"status"` // removed | would-remove | failed
-	Error   string       `json:"error,omitempty"`
+	Path          string       `json:"path"`
+	Branch        string       `json:"branch"`
+	Verdict       scan.Verdict `json:"verdict"`
+	Status        string       `json:"status"` // removed | would-remove | failed
+	BranchDeleted bool         `json:"branch_deleted,omitempty"`
+	Error         string       `json:"error,omitempty"`
 }
 
 // resolveTargets builds the removal set from either explicit paths or a
 // selector (--dir + --verdict). It returns an exit code != exitOK on failure.
-func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, opts scan.Options, asJSON bool) ([]target, int) {
+func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, minAge int, opts scan.Options, asJSON bool) ([]target, int) {
 	if dirSel != "" && len(paths) > 0 {
 		return nil, fail(asJSON, exitUsage, cliError{Code: "conflicting_input",
 			Message: "pass either paths or --dir, not both"})
@@ -48,9 +50,13 @@ func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, opts sc
 		var ts []target
 		for _, r := range repos {
 			for _, wt := range r.Worktrees {
-				if wt.Verdict == verdict {
-					ts = append(ts, target{r.Path, wt.Path, wt.Branch, wt.Verdict})
+				if wt.Verdict != verdict {
+					continue
 				}
+				if minAge > 0 && wt.AgeDays < minAge {
+					continue
+				}
+				ts = append(ts, target{r.Path, wt.Path, wt.Branch, wt.Verdict, wt.Merged})
 			}
 		}
 		return ts, exitOK
@@ -89,7 +95,7 @@ func resolveTargets(paths []string, dirSel string, verdict scan.Verdict, opts sc
 			return nil, fail(asJSON, exitRefused, cliError{Code: "locked",
 				Message: "refusing to remove the primary worktree", Input: p})
 		}
-		ts = append(ts, target{root, wt.Path, wt.Branch, wt.Verdict})
+		ts = append(ts, target{root, wt.Path, wt.Branch, wt.Verdict, wt.Merged})
 	}
 	return ts, exitOK
 }
@@ -107,12 +113,12 @@ func findWorktree(r *scan.Repo, absPath string) *scan.Worktree {
 func planResults(ts []target) []removeResult {
 	out := make([]removeResult, 0, len(ts))
 	for _, t := range ts {
-		out = append(out, removeResult{t.wtPath, t.branch, t.verdict, "would-remove", ""})
+		out = append(out, removeResult{Path: t.wtPath, Branch: t.branch, Verdict: t.verdict, Status: "would-remove"})
 	}
 	return out
 }
 
-func doRemove(ts []target, force bool) ([]removeResult, int) {
+func doRemove(ts []target, force, pruneBranch bool) ([]removeResult, int) {
 	out := make([]removeResult, 0, len(ts))
 	failed := 0
 	for _, t := range ts {
@@ -121,6 +127,11 @@ func doRemove(ts []target, force bool) ([]removeResult, int) {
 			res.Status = "failed"
 			res.Error = err.Error()
 			failed++
+		} else if pruneBranch && t.merged {
+			// Only prune branches wtsweep confirmed merged (incl. squash). Force
+			// (-D) is required because a squash-merged tip is not an ancestor of
+			// the base, so the safe -d would refuse it.
+			res.BranchDeleted = scan.DeleteBranch(t.repoPath, t.branch, true)
 		}
 		out = append(out, res)
 	}

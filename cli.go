@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/asuch/wtsweep/internal/config"
@@ -40,12 +41,13 @@ func resolveTarget(args []string, cfg config.Config) string {
 }
 
 // buildOptions assembles scan.Options from config plus per-invocation flags.
-func buildOptions(cfg config.Config, noPR, noJira, withSize bool) scan.Options {
+func buildOptions(cfg config.Config, noPR, noJira, withSize, fetch bool) scan.Options {
 	base, email, token := config.ResolveJira(cfg)
 	return scan.Options{
 		WithPR:      !noPR,
 		WithJira:    !noJira,
 		WithSize:    withSize,
+		Fetch:       fetch,
 		Protect:     cfg.ProtectBranches,
 		JiraBaseURL: base,
 		JiraEmail:   email,
@@ -100,6 +102,8 @@ func cmdScan(argv []string) int {
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
 	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
 	withSize := fs.Bool("size", cfg.Size, "compute on-disk size (slow)")
+	fetch := fs.Bool("fetch", cfg.Fetch, "git fetch --prune first (accurate but slower)")
+	olderThan := fs.String("older-than", "", "only worktrees older than e.g. 30d, 2w")
 	verdictFlag := fs.String("verdict", "", "filter by verdict")
 	args, ok := parseFlags(fs, argv)
 	if !ok {
@@ -110,13 +114,18 @@ func cmdScan(argv []string) int {
 		return fail(*asJSON, exitUsage, cliError{Code: "bad_verdict",
 			Message: "invalid --verdict", Input: *verdictFlag, Hint: "use safe|review|unsafe"})
 	}
+	minAge, ok := parseAgeDays(*olderThan)
+	if !ok {
+		return fail(*asJSON, exitUsage, cliError{Code: "bad_age",
+			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w, 6h"})
+	}
 	dir := resolveTarget(args, cfg)
-	repos, err := scan.Scan(dir, buildOptions(cfg, *noPR, *noJira, *withSize))
+	repos, err := scan.Scan(dir, buildOptions(cfg, *noPR, *noJira, *withSize, *fetch))
 	if err != nil {
 		return fail(*asJSON, exitNotFound, cliError{Code: "not_found",
 			Message: err.Error(), Input: dir, Hint: "pass a git repo or a directory of repos"})
 	}
-	repos = filterRepos(repos, verdict)
+	repos = filterRepos(repos, verdict, minAge)
 
 	switch {
 	case *quiet:
@@ -149,6 +158,9 @@ func cmdRemove(argv []string) int {
 	dirSel := fs.String("dir", "", "selector mode: scan this dir")
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
 	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
+	fetch := fs.Bool("fetch", cfg.Fetch, "git fetch --prune first (accurate but slower)")
+	pruneBranch := fs.Bool("prune-branch", cfg.PruneBranch, "also delete the local branch if merged")
+	olderThan := fs.String("older-than", "", "selector: only worktrees older than e.g. 30d, 2w")
 	verdictFlag := fs.String("verdict", "", "selector: verdict to remove")
 	args, ok := parseFlags(fs, argv)
 	if !ok {
@@ -159,8 +171,13 @@ func cmdRemove(argv []string) int {
 		return fail(*asJSON, exitUsage, cliError{Code: "bad_verdict",
 			Message: "invalid --verdict", Input: *verdictFlag, Hint: "use safe|review|unsafe"})
 	}
+	minAge, ok := parseAgeDays(*olderThan)
+	if !ok {
+		return fail(*asJSON, exitUsage, cliError{Code: "bad_age",
+			Message: "invalid --older-than", Input: *olderThan, Hint: "use e.g. 30d, 2w, 6h"})
+	}
 
-	targets, ec := resolveTargets(args, *dirSel, verdict, buildOptions(cfg, *noPR, *noJira, false), *asJSON)
+	targets, ec := resolveTargets(args, *dirSel, verdict, minAge, buildOptions(cfg, *noPR, *noJira, false, *fetch), *asJSON)
 	if ec != exitOK {
 		return ec
 	}
@@ -190,7 +207,7 @@ func cmdRemove(argv []string) int {
 			return fail(false, exitOK, cliError{Code: "cancelled", Message: "cancelled"})
 		}
 	}
-	results, failed := doRemove(targets, *force)
+	results, failed := doRemove(targets, *force, *pruneBranch)
 	code := exitOK
 	if failed > 0 {
 		code = exitPartial
@@ -205,6 +222,8 @@ func cmdTUI(argv []string) int {
 	noPR := fs.Bool("no-pr", cfg.NoPR, "skip gh PR lookups")
 	noJira := fs.Bool("no-jira", cfg.NoJira, "skip Jira status lookups")
 	withSize := fs.Bool("size", cfg.Size, "compute on-disk size (slow)")
+	fetch := fs.Bool("fetch", cfg.Fetch, "git fetch --prune first (accurate but slower)")
+	pruneBranch := fs.Bool("prune-branch", cfg.PruneBranch, "also delete the local branch if merged")
 	args, ok := parseFlags(fs, argv)
 	if !ok {
 		return exitUsage
@@ -214,7 +233,7 @@ func cmdTUI(argv []string) int {
 			Message: "tui requires an interactive terminal", Hint: "use `wtsweep scan --json` or `wtsweep remove` for agents"})
 	}
 	dir := resolveTarget(args, cfg)
-	if err := tui.Run(dir, buildOptions(cfg, *noPR, *noJira, *withSize)); err != nil {
+	if err := tui.Run(dir, buildOptions(cfg, *noPR, *noJira, *withSize, *fetch), *pruneBranch); err != nil {
 		return fail(false, exitNotFound, cliError{Code: "tui_error", Message: err.Error()})
 	}
 	return exitOK
@@ -267,17 +286,21 @@ func cmdConfig(argv []string) int {
 	}
 }
 
-func filterRepos(repos []scan.Repo, v scan.Verdict) []scan.Repo {
-	if v == "" {
+func filterRepos(repos []scan.Repo, v scan.Verdict, minAge int) []scan.Repo {
+	if v == "" && minAge <= 0 {
 		return repos
 	}
 	var out []scan.Repo
 	for _, r := range repos {
 		var kept []scan.Worktree
 		for _, wt := range r.Worktrees {
-			if wt.Verdict == v {
-				kept = append(kept, wt)
+			if v != "" && wt.Verdict != v {
+				continue
 			}
+			if minAge > 0 && wt.AgeDays < minAge {
+				continue
+			}
+			kept = append(kept, wt)
 		}
 		if len(kept) > 0 {
 			r.Worktrees = kept
@@ -285,6 +308,30 @@ func filterRepos(repos []scan.Repo, v scan.Verdict) []scan.Repo {
 		}
 	}
 	return out
+}
+
+// parseAgeDays parses an age like "30d", "2w", "6h" into whole days (rounded
+// down, minimum 0). An empty string means "no age filter" (returns 0, true).
+func parseAgeDays(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, true
+	}
+	unit := s[len(s)-1]
+	n, err := strconv.Atoi(s[:len(s)-1])
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	switch unit {
+	case 'd':
+		return n, true
+	case 'w':
+		return n * 7, true
+	case 'h':
+		return n / 24, true
+	default:
+		return 0, false
+	}
 }
 
 func printText(repos []scan.Repo) {
