@@ -29,10 +29,27 @@ func TestLoadEnvOverrides(t *testing.T) {
 	}
 }
 
-func TestJiraTokenEnvOnly(t *testing.T) {
+func TestJiraTokenFromEnv(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // no file: env only
 	t.Setenv("JIRA_TOKEN", "secret")
-	if JiraToken() != "secret" {
-		t.Error("JiraToken should read JIRA_TOKEN env")
+	t.Setenv("JIRA_BASE_URL", "https://x.atlassian.net")
+	t.Setenv("JIRA_EMAIL", "me@x.com")
+	base, email, token := ResolveJira(Load())
+	if base != "https://x.atlassian.net" || email != "me@x.com" || token != "secret" {
+		t.Errorf("got (%q,%q,%q)", base, email, token)
+	}
+}
+
+func TestJiraTokenFromFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	c := Config{JiraBaseURL: "https://b.atlassian.net", JiraEmail: "a@b.com", JiraToken: "tok"}
+	if _, err := c.Save(); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	base, email, token := ResolveJira(Load())
+	if base != "https://b.atlassian.net" || email != "a@b.com" || token != "tok" {
+		t.Errorf("loaded from file: (%q,%q,%q)", base, email, token)
 	}
 }
 

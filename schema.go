@@ -16,13 +16,14 @@ func cmdSchema() int {
 			"scan":   "classify worktrees; --json for structured output, --quiet for bare paths",
 			"remove": "remove worktrees by path or by --dir/--verdict selector; --dry-run, --force, --yes",
 			"tui":    "interactive cleanup (TTY only)",
+			"config": "path|show|init",
 			"schema": "this document",
 		},
 		"verdict": map[string]string{
 			"safe":   "clean, pushed, and merged (or PR merged/closed) - removable",
 			"review": "clean and pushed but not merged - removable with intent",
 			"unsafe": "uncommitted or unpushed work - removed only with --force",
-			"locked": "primary worktree - never removable",
+			"locked": "primary worktree or protected branch - never removable",
 		},
 		"scan_output": map[string]any{
 			"type": "array of repo objects",
@@ -59,12 +60,12 @@ func cmdSchema() int {
 			"WTSWEEP_PROTECT": "comma-separated branch globs to lock",
 			"JIRA_BASE_URL":   "e.g. https://your.atlassian.net (config or env)",
 			"JIRA_EMAIL":      "account email for the API token (config or env)",
-			"JIRA_TOKEN":      "Atlassian API token; env only, never in config",
+			"JIRA_TOKEN":      "Atlassian API token (config key jira_token or env)",
 		},
 		"config": map[string]any{
 			"path":       config.Path(),
 			"precedence": "flag > env > config file > default",
-			"note":       "secrets (JIRA_TOKEN) live only in env, never in the file",
+			"note":       "config file is written 0600 as it may hold jira_token",
 		},
 	}
 	enc := json.NewEncoder(os.Stdout)

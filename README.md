@@ -80,7 +80,10 @@ Precedence: **flag > env > config file > default**. File lives at
 | protected branches | `WTSWEEP_PROTECT` | `protect_branches` |
 | Jira base URL      | `JIRA_BASE_URL`   | `jira_base_url`    |
 | Jira email         | `JIRA_EMAIL`      | `jira_email`       |
-| Jira token         | `JIRA_TOKEN`      | env only, never persisted |
+| Jira token         | `JIRA_TOKEN`      | `jira_token` (file is 0600) |
+
+Set Jira credentials in the config file (`wtsweep config init`, then edit) or
+via env. `wtsweep config show` reports the resolved values (token as a boolean).
 
 ## Safety
 

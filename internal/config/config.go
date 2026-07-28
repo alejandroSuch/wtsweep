@@ -23,6 +23,8 @@ type Config struct {
 	ProtectBranches []string `json:"protect_branches"`
 	JiraBaseURL     string   `json:"jira_base_url"`
 	JiraEmail       string   `json:"jira_email"`
+	// JiraToken is stored 0600, env-overridable (gh/aws-style).
+	JiraToken string `json:"jira_token,omitempty"`
 }
 
 // Defaults returns the built-in configuration.
@@ -74,6 +76,9 @@ func (c *Config) merge(o Config) {
 	if o.JiraEmail != "" {
 		c.JiraEmail = o.JiraEmail
 	}
+	if o.JiraToken != "" {
+		c.JiraToken = o.JiraToken
+	}
 }
 
 func (c *Config) applyEnv() {
@@ -99,11 +104,35 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("JIRA_EMAIL"); v != "" {
 		c.JiraEmail = v
 	}
+	if v := os.Getenv("JIRA_TOKEN"); v != "" {
+		c.JiraToken = v
+	}
 }
 
-// JiraToken returns the Jira API token, read exclusively from the environment.
-// It is never stored in or read from the config file.
-func JiraToken() string { return os.Getenv("JIRA_TOKEN") }
+// ResolveJira returns the Jira credentials from the loaded config (which has
+// already applied env over file). wtsweep owns these values; it does not read
+// another tool's config at runtime.
+func ResolveJira(c Config) (base, email, token string) {
+	return c.JiraBaseURL, c.JiraEmail, c.JiraToken
+}
+
+// Save writes the config to Path() with 0600 (it may hold a token).
+func (c Config) Save() (string, error) {
+	p := Path()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return p, err
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return p, err
+	}
+	if err := os.WriteFile(p, append(data, '\n'), 0o600); err != nil {
+		return p, err
+	}
+	// WriteFile does not change the mode of an existing file; enforce 0600
+	// since the file may hold a token.
+	return p, os.Chmod(p, 0o600)
+}
 
 func envBool(key string) (bool, bool) {
 	v, ok := os.LookupEnv(key)
@@ -137,12 +166,5 @@ func Init(force bool) (string, error) {
 	if _, err := os.Stat(p); err == nil && !force {
 		return p, os.ErrExist
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return p, err
-	}
-	data, err := json.MarshalIndent(Defaults(), "", "  ")
-	if err != nil {
-		return p, err
-	}
-	return p, os.WriteFile(p, append(data, '\n'), 0o644)
+	return Defaults().Save()
 }

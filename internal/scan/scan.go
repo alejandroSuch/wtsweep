@@ -12,6 +12,14 @@ import (
 // Scan inspects target and returns the repos and their worktrees. target may be
 // a single git repo or a directory containing repos (one level deep).
 func Scan(target string, opts Options) ([]Repo, error) {
+	return ScanWithProgress(target, opts, nil)
+}
+
+// ScanWithProgress is Scan with an optional callback invoked as each repo
+// finishes, reporting how many are done out of the total and the repo's name.
+// The callback runs on worker goroutines, so it must be safe for concurrent
+// use and must not block.
+func ScanWithProgress(target string, opts Options, progress func(done, total int, name string)) ([]Repo, error) {
 	abs, err := filepath.Abs(target)
 	if err != nil {
 		return nil, err
@@ -27,9 +35,12 @@ func Scan(target string, opts Options) ([]Repo, error) {
 
 	// Scan repos concurrently: each does git + du + optional gh/Jira I/O, so a
 	// directory of many repos is I/O-bound and parallelizes well.
+	total := len(repoDirs)
 	results := make([]*Repo, len(repoDirs))
 	sem := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
+	var pmu sync.Mutex
+	done := 0
 	for i, rd := range repoDirs {
 		wg.Add(1)
 		go func(i int, rd string) {
@@ -38,6 +49,13 @@ func Scan(target string, opts Options) ([]Repo, error) {
 			defer func() { <-sem }()
 			if r, err := scanRepo(rd, opts, jira); err == nil {
 				results[i] = &r
+			}
+			if progress != nil {
+				pmu.Lock()
+				done++
+				d := done
+				pmu.Unlock()
+				progress(d, total, filepath.Base(rd))
 			}
 		}(i, rd)
 	}

@@ -4,20 +4,17 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/asuch/wtsweep/internal/scan"
 )
 
-// Run launches the interactive cleanup TUI over the given target.
+// Run launches the interactive cleanup TUI over the given target. The initial
+// scan runs asynchronously so the spinner shows immediately.
 func Run(target string, opts scan.Options) error {
-	repos, err := scan.Scan(target, opts)
-	if err != nil {
-		return err
-	}
-	m := newModel(target, opts, repos)
-	_, err = tea.NewProgram(m, tea.WithAltScreen()).Run()
+	_, err := tea.NewProgram(newModel(target, opts), tea.WithAltScreen()).Run()
 	return err
 }
 
@@ -29,6 +26,21 @@ type row struct {
 	wtIdx   int
 }
 
+// scannedMsg carries the result of an async scan.
+type scannedMsg struct {
+	repos []scan.Repo
+	err   error
+}
+
+// progressMsg reports one repo finishing during a scan.
+type progressMsg struct {
+	done, total int
+	name        string
+}
+
+// progressDoneMsg signals the progress channel has closed.
+type progressDoneMsg struct{}
+
 type model struct {
 	target string
 	opts   scan.Options
@@ -36,16 +48,69 @@ type model struct {
 	rows   []row
 
 	cursor   int
+	offset   int // index of the first visible row (scroll position)
+	width    int
+	height   int
 	selected map[string]bool // keyed by worktree path
 	force    bool            // include unsafe worktrees when deleting
 	confirm  bool            // showing the delete confirmation
+	loading  bool            // a scan is in flight
+	loadMsg  string          // what the spinner is doing
+	scanName string          // repo currently reported by scan progress
+	progress chan progressMsg
 	status   string
+	spinner  spinner.Model
 }
 
-func newModel(target string, opts scan.Options, repos []scan.Repo) model {
-	m := model{target: target, opts: opts, selected: map[string]bool{}}
-	m.load(repos)
-	return m
+func newModel(target string, opts scan.Options) model {
+	sp := spinner.New()
+	sp.Spinner = spinner.Dot
+	sp.Style = styleCursor
+	return model{
+		target:   target,
+		opts:     opts,
+		selected: map[string]bool{},
+		loading:  true,
+		loadMsg:  "scanning",
+		progress: make(chan progressMsg, 128),
+		spinner:  sp,
+	}
+}
+
+// scanCmd performs the scan off the event loop, streaming per-repo progress on
+// m.progress and closing it when done.
+func (m model) scanCmd() tea.Cmd {
+	target, opts, ch := m.target, m.opts, m.progress
+	return func() tea.Msg {
+		repos, err := scan.ScanWithProgress(target, opts, func(done, total int, name string) {
+			select {
+			case ch <- progressMsg{done: done, total: total, name: name}:
+			default: // progress is best-effort; never block the scan
+			}
+		})
+		close(ch)
+		return scannedMsg{repos: repos, err: err}
+	}
+}
+
+// waitProgress blocks on the next progress event (or channel close).
+func waitProgress(ch chan progressMsg) tea.Cmd {
+	return func() tea.Msg {
+		p, ok := <-ch
+		if !ok {
+			return progressDoneMsg{}
+		}
+		return p
+	}
+}
+
+// startScan enters the loading state and kicks off an async scan + spinner.
+func (m *model) startScan(what string) tea.Cmd {
+	m.loading = true
+	m.loadMsg = what
+	m.scanName = ""
+	m.progress = make(chan progressMsg, 128)
+	return tea.Batch(m.spinner.Tick, m.scanCmd(), waitProgress(m.progress))
 }
 
 func (m *model) load(repos []scan.Repo) {
@@ -70,15 +135,56 @@ func (m *model) wtAt(r row) *scan.Worktree {
 	return &m.repos[r.repoIdx].Worktrees[r.wtIdx]
 }
 
-func (m model) Init() tea.Cmd { return nil }
+func (m model) Init() tea.Cmd {
+	return tea.Batch(m.spinner.Tick, m.scanCmd(), waitProgress(m.progress))
+}
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	key, ok := msg.(tea.KeyMsg)
-	if !ok {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.ensureVisible()
 		return m, nil
+	case spinner.TickMsg:
+		if !m.loading {
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		return m, cmd
+	case progressMsg:
+		m.scanName = msg.name
+		m.loadMsg = fmt.Sprintf("scanning %d/%d", msg.done, msg.total)
+		return m, waitProgress(m.progress)
+	case progressDoneMsg:
+		return m, nil
+	case scannedMsg:
+		m.loading = false
+		m.scanName = ""
+		if msg.err != nil {
+			m.status = "scan error: " + msg.err.Error()
+			return m, nil
+		}
+		m.load(msg.repos)
+		m.ensureVisible()
+		return m, nil
+	case tea.KeyMsg:
+		if m.confirm {
+			return m.updateConfirm(msg)
+		}
+		return m.updateKey(msg)
 	}
-	if m.confirm {
-		return m.updateConfirm(key)
+	return m, nil
+}
+
+func (m model) updateKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// While a scan is in flight only quit is honored; navigation would race
+	// with the incoming results.
+	if m.loading {
+		if s := key.String(); s == "q" || s == "ctrl+c" {
+			return m, tea.Quit
+		}
+		return m, nil
 	}
 	switch key.String() {
 	case "q", "ctrl+c":
@@ -89,6 +195,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.cursor++
 		m.moveToSelectable(1)
+	case "pgup", "ctrl+u":
+		m.cursor -= m.pageSize()
+		m.moveToSelectable(-1)
+	case "pgdown", "ctrl+d":
+		m.cursor += m.pageSize()
+		m.moveToSelectable(1)
+	case "g", "home":
+		m.cursor = 0
+		m.moveToSelectable(1)
+	case "G", "end":
+		m.cursor = len(m.rows) - 1
+		m.moveToSelectable(-1)
 	case " ":
 		m.toggle()
 	case "a":
@@ -97,7 +215,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.force = !m.force
 		m.status = fmt.Sprintf("force mode: %v (include unsafe on delete)", m.force)
 	case "r":
-		m.rescan()
+		return m, m.startScan("rescanning")
 	case "d":
 		if m.countSelected() > 0 {
 			m.confirm = true
@@ -105,6 +223,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "nothing selected"
 		}
 	}
+	m.ensureVisible()
 	return m, nil
 }
 
@@ -113,11 +232,55 @@ func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y", "enter":
 		m.deleteSelected()
 		m.confirm = false
+		return m, m.startScan("removing")
 	case "n", "esc", "q":
 		m.confirm = false
 		m.status = "cancelled"
 	}
 	return m, nil
+}
+
+// viewportRows is how many list rows fit between the header and footer.
+func (m model) viewportRows() int {
+	chrome := 6 // title + blank + column header + footer help + status + margin
+	if m.confirm {
+		chrome += 3 // the bordered alert window takes extra lines
+	}
+	if m.height <= 0 {
+		return 20 // before the first WindowSizeMsg
+	}
+	if n := m.height - chrome; n > 0 {
+		return n
+	}
+	return 1
+}
+
+func (m model) pageSize() int {
+	if n := m.viewportRows() - 1; n > 0 {
+		return n
+	}
+	return 1
+}
+
+// ensureVisible scrolls the offset so the cursor stays within the viewport.
+func (m *model) ensureVisible() {
+	vp := m.viewportRows()
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+vp {
+		m.offset = m.cursor - vp + 1
+	}
+	maxOffset := len(m.rows) - vp
+	if maxOffset < 0 {
+		maxOffset = 0
+	}
+	if m.offset > maxOffset {
+		m.offset = maxOffset
+	}
+	if m.offset < 0 {
+		m.offset = 0
+	}
 }
 
 // moveToSelectable advances the cursor past header rows in the given direction.
@@ -167,6 +330,42 @@ func (m *model) selectByVerdict(v scan.Verdict) {
 
 func (m *model) countSelected() int { return len(m.selected) }
 
+// selectedSize sums the on-disk size of the selected worktrees (0 unless the
+// scan was run with --size).
+func (m *model) selectedSize() int64 {
+	var mb int64
+	for i := range m.repos {
+		for j := range m.repos[i].Worktrees {
+			wt := &m.repos[i].Worktrees[j]
+			if m.selected[wt.Path] {
+				mb += wt.ReclaimMB
+			}
+		}
+	}
+	return mb
+}
+
+// reclaimableSize sums the size of every removable (non-locked) worktree.
+func (m *model) reclaimableSize() int64 {
+	var mb int64
+	for i := range m.repos {
+		for j := range m.repos[i].Worktrees {
+			if wt := &m.repos[i].Worktrees[j]; wt.Verdict != scan.VerdictLocked {
+				mb += wt.ReclaimMB
+			}
+		}
+	}
+	return mb
+}
+
+// fmtMB renders a megabyte count as MB or GB.
+func fmtMB(mb int64) string {
+	if mb >= 1024 {
+		return fmt.Sprintf("%.1f GB", float64(mb)/1024)
+	}
+	return fmt.Sprintf("%d MB", mb)
+}
+
 func (m *model) deleteSelected() {
 	var ok, skipped, failed int
 	for i := range m.repos {
@@ -189,7 +388,6 @@ func (m *model) deleteSelected() {
 		}
 	}
 	m.selected = map[string]bool{}
-	m.rescan()
 	msg := fmt.Sprintf("removed %d, failed %d", ok, failed)
 	if skipped > 0 {
 		msg += fmt.Sprintf(", skipped %d unsafe (press f to force)", skipped)
@@ -197,19 +395,11 @@ func (m *model) deleteSelected() {
 	m.status = msg
 }
 
-func (m *model) rescan() {
-	repos, err := scan.Scan(m.target, m.opts)
-	if err != nil {
-		m.status = "rescan error: " + err.Error()
-		return
-	}
-	m.load(repos)
-}
-
 var (
 	styleHeader  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
 	styleCursor  = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
 	styleDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	styleColHead = lipgloss.NewStyle().Bold(true).Underline(true).Foreground(lipgloss.Color("7"))
 	verdictStyle = map[scan.Verdict]lipgloss.Style{
 		scan.VerdictSafe:   lipgloss.NewStyle().Foreground(lipgloss.Color("10")),
 		scan.VerdictReview: lipgloss.NewStyle().Foreground(lipgloss.Color("11")),
@@ -219,10 +409,43 @@ var (
 )
 
 func (m model) View() string {
-	var b strings.Builder
-	b.WriteString(styleHeader.Render("wtsweep") + styleDim.Render("  "+m.target) + "\n\n")
+	// First load: nothing to show yet but the spinner and current directory.
+	if m.loading && len(m.repos) == 0 {
+		where := m.scanName
+		if where == "" {
+			where = m.target
+		}
+		return fmt.Sprintf("\n  %s %s  %s\n", m.spinner.View(),
+			m.loadMsg, styleDim.Render(where))
+	}
 
-	for i, r := range m.rows {
+	var b strings.Builder
+	vp := m.viewportRows()
+	end := m.offset + vp
+	if end > len(m.rows) {
+		end = len(m.rows)
+	}
+	scroll := ""
+	if len(m.rows) > vp {
+		scroll = styleDim.Render(fmt.Sprintf("  [%d-%d/%d]", m.offset+1, end, len(m.rows)))
+	}
+	busy := ""
+	if m.loading {
+		busy = "  " + m.spinner.View() + " " + styleDim.Render(m.loadMsg)
+	}
+	total := ""
+	if m.opts.WithSize {
+		total = styleDim.Render("  · " + fmtMB(m.reclaimableSize()) + " reclaimable")
+	}
+	b.WriteString(styleHeader.Render("wtsweep") + styleDim.Render("  "+m.target) + total + scroll + busy + "\n\n")
+
+	// Fixed column header (does not scroll with the list). The 6-space lead
+	// aligns past the cursor (2) + checkbox (3) + gap (1) of each row.
+	b.WriteString(styleColHead.Render(
+		"      "+fmt.Sprintf("%-6s %-28s %8s %4s  %s", "verdict", "branch", "size", "age", "reasons")) + "\n")
+
+	for i := m.offset; i < end; i++ {
+		r := m.rows[i]
 		if r.header {
 			b.WriteString(styleHeader.Render(r.repo) + "\n")
 			continue
@@ -253,29 +476,54 @@ func (m model) View() string {
 
 func (m model) footer() string {
 	if m.confirm {
-		unsafe := 0
-		for i := range m.repos {
-			for j := range m.repos[i].Worktrees {
-				wt := &m.repos[i].Worktrees[j]
-				if m.selected[wt.Path] && wt.Verdict == scan.VerdictUnsafe {
-					unsafe++
-				}
-			}
-		}
-		warn := ""
-		if unsafe > 0 && !m.force {
-			warn = styleDim.Render(fmt.Sprintf("  (%d unsafe will be skipped)", unsafe))
-		} else if unsafe > 0 && m.force {
-			warn = verdictStyle[scan.VerdictUnsafe].Render(fmt.Sprintf("  (%d unsafe WILL be force-removed)", unsafe))
-		}
-		return fmt.Sprintf("delete %d selected worktree(s)? [y/n]%s", m.countSelected(), warn)
+		return m.confirmAlert()
 	}
-	help := "↑/↓ move · space select · a all-safe · f force:%v · d delete · r rescan · q quit"
+	help := "↑/↓ move · pgup/pgdn · g/G top/bottom · space select · a all-safe · f force:%v · d delete · r rescan · q quit"
+	sel := ""
+	if n := m.countSelected(); n > 0 {
+		s := fmt.Sprintf("%d selected", n)
+		if m.opts.WithSize {
+			s += " · frees " + fmtMB(m.selectedSize())
+		}
+		sel = "\n" + styleCursor.Render(s)
+	}
 	status := ""
 	if m.status != "" {
 		status = "\n" + styleDim.Render(m.status)
 	}
-	return styleDim.Render(fmt.Sprintf(help, m.force)) + status
+	return styleDim.Render(fmt.Sprintf(help, m.force)) + sel + status
+}
+
+// confirmAlert renders the delete confirmation as a bordered alert window.
+func (m model) confirmAlert() string {
+	unsafe := 0
+	for i := range m.repos {
+		for j := range m.repos[i].Worktrees {
+			wt := &m.repos[i].Worktrees[j]
+			if m.selected[wt.Path] && wt.Verdict == scan.VerdictUnsafe {
+				unsafe++
+			}
+		}
+	}
+	line := fmt.Sprintf("Delete %d worktree(s)", m.countSelected())
+	if m.opts.WithSize {
+		line += ", free " + fmtMB(m.selectedSize())
+	}
+	line += "?  [y] confirm  [n] cancel"
+	if unsafe > 0 && !m.force {
+		line += "\n" + styleDim.Render(fmt.Sprintf("%d unsafe will be skipped (press n, then f to force)", unsafe))
+	} else if unsafe > 0 && m.force {
+		line += "\n" + verdictStyle[scan.VerdictUnsafe].Render(fmt.Sprintf("⚠ %d unsafe WILL be force-removed (loses local work)", unsafe))
+	}
+	border := lipgloss.Color("9") // red-ish alert
+	if unsafe == 0 {
+		border = lipgloss.Color("11")
+	}
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(border).
+		Padding(0, 1).
+		Render(line)
 }
 
 func trunc(s string, n int) string {

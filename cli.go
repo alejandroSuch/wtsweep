@@ -41,14 +41,15 @@ func resolveTarget(args []string, cfg config.Config) string {
 
 // buildOptions assembles scan.Options from config plus per-invocation flags.
 func buildOptions(cfg config.Config, noPR, withJira, withSize bool) scan.Options {
+	base, email, token := config.ResolveJira(cfg)
 	return scan.Options{
 		WithPR:      !noPR,
 		WithJira:    withJira,
 		WithSize:    withSize,
 		Protect:     cfg.ProtectBranches,
-		JiraBaseURL: cfg.JiraBaseURL,
-		JiraEmail:   cfg.JiraEmail,
-		JiraToken:   config.JiraToken(),
+		JiraBaseURL: base,
+		JiraEmail:   email,
+		JiraToken:   token,
 	}
 }
 
@@ -232,6 +233,7 @@ func cmdConfig(argv []string) int {
 		// Effective config (file + env). The token is shown as a presence
 		// boolean, never its value.
 		cfg := config.Load()
+		base, email, token := config.ResolveJira(cfg)
 		out := map[string]any{
 			"path":             config.Path(),
 			"target":           cfg.Target,
@@ -239,9 +241,9 @@ func cmdConfig(argv []string) int {
 			"jira":             cfg.Jira,
 			"size":             cfg.Size,
 			"protect_branches": cfg.ProtectBranches,
-			"jira_base_url":    cfg.JiraBaseURL,
-			"jira_email":       cfg.JiraEmail,
-			"jira_token_set":   config.JiraToken() != "",
+			"jira_base_url":    base,
+			"jira_email":       email,
+			"jira_token_set":   token != "",
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
